@@ -35,6 +35,7 @@ import {
 import { treatments } from '@/data/treatments';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { WorkoutProgress } from '@/components/gym/WorkoutProgress';
+import { AIResponse } from '@/components/AIResponse';
  
 import { DoctorSchedule } from '@/components/chat/DoctorSchedule';
 import { DoctorBioEditor, PatientAppointments } from '@/components/chat/PatientAppointments';
@@ -922,9 +923,7 @@ const Dashboard = () => {
                           <span>{L('النتيجة', 'Score')}: {result.score}%</span>
                         </div>
                         {result.ai_analysis && (
-                          <p className="text-sm text-muted-foreground line-clamp-2">
-                            {result.ai_analysis}
-                          </p>
+                          <AIResponse content={result.ai_analysis} className="line-clamp-2 text-sm text-muted-foreground" />
                         )}
                       </div>
                     ))}

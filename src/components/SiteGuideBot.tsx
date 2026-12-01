@@ -7,6 +7,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import { announceAiResponse } from '@/lib/aiResponse';
 import { getRegisteredUserName, getSiteCreatorReply } from '@/lib/siteIdentity';
+import { AIResponse } from '@/components/AIResponse';
 
 interface Message {
   text: string;
@@ -393,7 +394,9 @@ export const SiteGuideBot = ({ onOpenChange }: SiteGuideBotProps = {}) => {
                   {message.imageUrl && (
                     <img src={message.imageUrl} alt="مرفق" className="max-w-full rounded-lg mb-1.5 max-h-32 object-cover" />
                   )}
-                  <p className="text-xs whitespace-pre-wrap leading-relaxed">{message.text}</p>
+                  {message.isBot
+                    ? <AIResponse content={message.text} className="text-xs leading-relaxed" />
+                    : <p className="whitespace-pre-wrap text-xs leading-relaxed">{message.text}</p>}
                 </div>
               </div>
             ))}

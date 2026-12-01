@@ -11,6 +11,7 @@ import { diseases } from '@/data/diseases';
 import { treatments } from '@/data/treatments';
 import { useToast } from '@/hooks/use-toast';
 import { announceAiResponse } from '@/lib/aiResponse';
+import { AIResponse } from '@/components/AIResponse';
 import { MedicinePrice } from '@/components/MedicinePrice';
 
 interface Question {
@@ -283,7 +284,7 @@ export const PersonalityTest = () => {
                     </CardTitle>
                   </CardHeader>
                   <CardContent>
-                    <p className="text-muted-foreground whitespace-pre-line">{aiAnalysis}</p>
+                    <AIResponse content={aiAnalysis} className="text-muted-foreground" />
                   </CardContent>
                 </Card>
               )}

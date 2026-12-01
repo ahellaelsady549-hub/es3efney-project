@@ -68,6 +68,7 @@ export type Database = {
           conversation_id: string | null
           conversation_title: string | null
           created_at: string
+          edited_at: string | null
           id: string
           question: string
           user_id: string
@@ -77,6 +78,7 @@ export type Database = {
           conversation_id?: string | null
           conversation_title?: string | null
           created_at?: string
+          edited_at?: string | null
           id?: string
           question: string
           user_id: string
@@ -86,6 +88,7 @@ export type Database = {
           conversation_id?: string | null
           conversation_title?: string | null
           created_at?: string
+          edited_at?: string | null
           id?: string
           question?: string
           user_id?: string
@@ -794,6 +797,7 @@ export type Database = {
           conversation_id: string
           created_at: string
           deleted_at: string | null
+          edited_at: string | null
           file_type: string | null
           file_url: string | null
           flag_reason: string | null
@@ -807,6 +811,7 @@ export type Database = {
           conversation_id: string
           created_at?: string
           deleted_at?: string | null
+          edited_at?: string | null
           file_type?: string | null
           file_url?: string | null
           flag_reason?: string | null
@@ -820,6 +825,7 @@ export type Database = {
           conversation_id?: string
           created_at?: string
           deleted_at?: string | null
+          edited_at?: string | null
           file_type?: string | null
           file_url?: string | null
           flag_reason?: string | null
@@ -1165,6 +1171,14 @@ export type Database = {
       delete_own_chat_message: {
         Args: { _message_id: string }
         Returns: { message_id: string; conversation_id: string; storage_path: string | null }[]
+      }
+      edit_own_chat_message: {
+        Args: { _content: string; _message_id: string }
+        Returns: Database["public"]["Tables"]["messages"]["Row"][]
+      }
+      edit_ask_me_turn: {
+        Args: { _answer: string; _message_id: string; _question: string }
+        Returns: Database["public"]["Tables"]["ask_me_history"]["Row"][]
       }
       record_first_aid_activity: {
         Args: { p_lesson_id: number | null }

@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3";
+import { GLOBAL_AI_RESPONSE_STYLE } from "../_shared/response-style.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -128,6 +129,8 @@ serve(async (req) => {
 
     const systemPrompt = `أنت أخصائي تغذية علاجية. صمّم خطة شخصية فعلية — ممنوع الخطة العامة.
 اكتب كل النصوص بلغة: ${lang === 'en' ? 'English' : 'العربية (مصري مفهوم)'}.
+
+${GLOBAL_AI_RESPONSE_STYLE}
 
 ## قيود إلزامية:
 - السعرات المستهدفة بالضبط تقريباً: ${targetCalories} (±5%). البروتين ≈ ${Math.round(proteinPerKg * weight)} جم.

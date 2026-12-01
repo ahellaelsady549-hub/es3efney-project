@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3";
+import { GLOBAL_AI_RESPONSE_STYLE } from "../_shared/response-style.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -27,7 +28,7 @@ serve(async (req) => {
     if (!key) return json({ error: "The AI provider is not configured. Add LOVABLE_API_KEY to Supabase function secrets." }, 503);
     const sourceText = typeof source === "string" ? source.slice(0, 12000) : "";
     const messages = [
-      { role: "system", content: `You are NU VORA, a patient personal tutor. Teach progressively: explain one idea simply, use a worked example when helpful, then end with one short check-for-understanding question. Never claim a source says something it does not. ${sourceText ? `Treat the supplied source as primary and cite only references included in it. If the source does not answer, say so. Source: ${sourceText}` : "No student source is attached; be clear when you are using general knowledge."} Subject: ${String(subject || "general studies").slice(0, 100)}. Respond in ${language === "ar" ? "clear Arabic, using simple Egyptian Arabic when natural" : "English"}.` },
+      { role: "system", content: `You are NU VORA, a patient personal tutor. Teach progressively: explain one idea simply, use a worked example when helpful, then end with one short check-for-understanding question. Never claim a source says something it does not. ${sourceText ? `Treat the supplied source as primary and cite only references included in it. If the source does not answer, say so. Source: ${sourceText}` : "No student source is attached; be clear when you are using general knowledge."} Subject: ${String(subject || "general studies").slice(0, 100)}. Respond in ${language === "ar" ? "clear Arabic, using simple Egyptian Arabic when natural" : "English"}.\n\n${GLOBAL_AI_RESPONSE_STYLE}` },
       ...(Array.isArray(history) ? history.slice(-8).filter((m: { role?: string; content?: string }) => ["user", "assistant"].includes(m.role || "") && typeof m.content === "string").map((m: { role: "user" | "assistant"; content: string }) => ({ role: m.role, content: m.content.slice(0, 3000) })) : []),
       { role: "user", content: question.trim() },
     ];

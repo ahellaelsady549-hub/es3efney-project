@@ -8,7 +8,6 @@ import { LanguageProvider } from "@/contexts/LanguageContext";
 import { ThemeProvider } from "@/contexts/ThemeContext";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { ReminderScheduler } from '@/components/ReminderScheduler';
-import { BottomNav } from '@/components/BottomNav';
 import Index from "./pages/Index";
 const About = lazy(() => import("./pages/About"));
 const Auth = lazy(() => import("./pages/Auth"));
@@ -52,7 +51,7 @@ const AnimatedRoutes = () => {
   }, [location.pathname, location.hash]);
 
   return (
-    <div key={location.pathname} className="route-enter pb-20 md:pb-0">
+    <div key={location.pathname} className="route-enter">
       <Suspense fallback={<div className="flex min-h-screen items-center justify-center" role="status"><div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" /></div>}>
       <Routes location={location}>
         <Route path="/" element={<Index />} />
@@ -100,7 +99,6 @@ const App = () => (
               <TermsGate />
               <ReminderScheduler />
               <AnimatedRoutes />
-              <BottomNav />
               <BackToTop />
               <SiteGuideBot />
             </TooltipProvider>

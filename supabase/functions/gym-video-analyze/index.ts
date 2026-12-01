@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3";
+import { GLOBAL_AI_RESPONSE_STYLE } from "../_shared/response-style.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -81,7 +82,7 @@ serve(async (req) => {
         messages: [
           {
             role: 'system',
-            content: 'أنت مدرب لياقة ورفع أثقال محترف. تحصل على لقطات متتالية من فيديو تمرين. حلّل الأداء بالعربية في نقاط: 1) تقييم عام من 10، 2) الأخطاء الملاحظة، 3) تصحيحات واضحة خطوة بخطوة، 4) نصائح لتجنب الإصابة. إذا كانت اللقطات غير واضحة قل ذلك بصراحة. لا تقدّم تشخيصاً طبياً.',
+            content: `أنت مدرب لياقة ورفع أثقال محترف. تحصل على لقطات متتالية من فيديو تمرين. حلّل الأداء بالعربية في نقاط: 1) تقييم عام من 10، 2) الأخطاء الملاحظة، 3) تصحيحات واضحة خطوة بخطوة، 4) نصائح لتجنب الإصابة. إذا كانت اللقطات غير واضحة قل ذلك بصراحة. لا تقدّم تشخيصاً طبياً.\n\n${GLOBAL_AI_RESPONSE_STYLE}`,
           },
           {
             role: 'user',

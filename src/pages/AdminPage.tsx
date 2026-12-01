@@ -13,6 +13,7 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { toast } from 'sonner';
 import { ChatBansAdmin } from '@/components/chat/ChatBansAdmin';
 import { medicalSpecialties } from '@/data/specialties';
+import { AIResponse } from '@/components/AIResponse';
 
 type Doc = {
   id: string; doctor_id: string; user_id: string; full_name: string | null; email: string | null; specialty: string; bio: string | null;
@@ -239,7 +240,7 @@ const AdminPage = () => {
           {application.professional.workplace_name && <p><b>{application.professional.workplace_type === 'clinic' ? L('العيادة', 'Clinic') : L('المستشفى', 'Hospital')}:</b> {application.professional.workplace_name}</p>}
           {application.professional.workplace_address && <p><b>{L('عنوان جهة العمل', 'Workplace address')}:</b> {application.professional.workplace_address}</p>}
           {application.professional.bio && <p><b>{L('النبذة', 'Bio')}:</b> {application.professional.bio}</p>}
-          {application.professional.ai_cv_review && <p className="whitespace-pre-wrap text-muted-foreground"><b>{L('مراجعة السيرة', 'CV review')}:</b> {application.professional.ai_cv_review}</p>}
+          {application.professional.ai_cv_review && <div className="text-muted-foreground"><b>{L('مراجعة السيرة', 'CV review')}:</b><AIResponse content={application.professional.ai_cv_review} className="mt-1" /></div>}
           <div className="flex flex-wrap gap-2">
             {application.professional.cv_url && <Button size="lg" variant="outline" onClick={() => openCv(application.professional!.cv_url!)}><FileText className="h-4 w-4 me-1" />{L('عرض ملف CV', 'View CV PDF')}</Button>}
             {application.professional.cv_link && <Button size="lg" variant="outline" onClick={() => openExternalUrl(application.professional!.cv_link!)}><LinkIcon className="h-4 w-4 me-1" />{L('رابط CV', 'CV link')}</Button>}
@@ -250,7 +251,7 @@ const AdminPage = () => {
           <Button size="lg" variant="outline" onClick={() => openIdentityDocument(application.id_front_path)}>{L('عرض وجه البطاقة', 'View ID front')}</Button>
           <Button size="lg" variant="outline" onClick={() => openIdentityDocument(application.id_back_path)}>{L('عرض ظهر البطاقة', 'View ID back')}</Button>
         </div>
-        {application.ai_review && <div className="rounded-md bg-muted p-3"><b>{L('مراجعة الذكاء الاصطناعي', 'AI review')}:</b><p className="mt-1 whitespace-pre-wrap text-muted-foreground">{application.ai_review}</p></div>}
+        {application.ai_review && <div className="rounded-md bg-muted p-3"><b>{L('مراجعة الذكاء الاصطناعي', 'AI review')}:</b><AIResponse content={application.ai_review} className="mt-1 text-muted-foreground" /></div>}
         {application.rejection_reason && <p className="text-destructive"><b>{L('سبب الرفض / المراجعة', 'Rejection / review reason')}:</b> {application.rejection_reason}</p>}
         {application.reviewed_at && <p className="text-muted-foreground">{L('تاريخ الرد', 'Reviewed')}: {new Date(application.reviewed_at).toLocaleString()}</p>}
         {actions && <>
@@ -290,11 +291,13 @@ const AdminPage = () => {
               <Button size="lg" variant="outline" onClick={() => openIdentityDocument(d.id_back_path)}>{L('عرض ظهر البطاقة', 'View ID back')}</Button>
               {d.cv_link && <Button size="lg" variant="outline" onClick={() => openExternalUrl(d.cv_link!)}><LinkIcon className="h-4 w-4 me-1" />{L('رابط السيرة الذاتية', 'CV link')}</Button>}
             </div>
-            {d.ai_identity_review && <p className="whitespace-pre-wrap text-muted-foreground"><b>{L('مراجعة الهوية آلياً', 'AI identity review')}:</b> {d.ai_identity_review}</p>}
+            {d.ai_identity_review && <div className="text-muted-foreground"><b>{L('مراجعة الهوية آلياً', 'AI identity review')}:</b><AIResponse content={d.ai_identity_review} className="mt-1" /></div>}
         </div>
         <div className="rounded-md bg-muted p-3">
           <b>{L('تقرير الفحص المبدئي', 'Preliminary review report')}:</b>
-          <p className="mt-1 whitespace-pre-wrap text-muted-foreground">{d.ai_cv_review || L('لا يوجد تقرير', 'No report')}</p>
+          {d.ai_cv_review
+            ? <AIResponse content={d.ai_cv_review} className="mt-1 text-muted-foreground" />
+            : <p className="mt-1 text-muted-foreground">{L('لا يوجد تقرير', 'No report')}</p>}
         </div>
         {d.rejection_reason && <p className="text-destructive"><b>{L('سبب الرفض', 'Rejection reason')}:</b> {d.rejection_reason}</p>}
         {d.reviewed_at && <p className="text-muted-foreground">{L('تاريخ الرد', 'Reviewed')}: {new Date(d.reviewed_at).toLocaleString()}</p>}

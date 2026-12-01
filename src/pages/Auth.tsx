@@ -17,6 +17,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { lovable } from '@/integrations/lovable/index';
 import { medicalSpecialties } from '@/data/specialties';
 import QuickBotTest from '@/components/QuickBotTest';
+import { AIResponse } from '@/components/AIResponse';
 
 const emailSchema = z.string().email('البريد الإلكتروني غير صالح / Invalid email address');
 const passwordSchema = z.string().min(6, 'كلمة المرور 6 أحرف على الأقل / Password must be at least 6 characters');
@@ -836,9 +837,9 @@ const Auth = () => {
                     <Label>{L('رابط السيرة الذاتية (اختياري)','CV link (optional)')}</Label>
                     <Input type="url" placeholder="https://..." value={doctorCvUrl} onChange={(e) => setDoctorCvUrl(e.target.value)} />
                         {cvReview && (
-                          <p className="text-sm text-muted-foreground bg-muted p-2 rounded">
-                            {cvReview}
-                          </p>
+                          <div className="rounded bg-muted p-2 text-sm text-muted-foreground">
+                            <AIResponse content={cvReview} />
+                          </div>
                         )}
                       </div>
 

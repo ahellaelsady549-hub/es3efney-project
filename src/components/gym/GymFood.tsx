@@ -9,6 +9,7 @@ import { Utensils, Camera, Sparkles, Loader2, Trash2, ImagePlus, X } from 'lucid
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { AIResponse } from '@/components/AIResponse';
 
 interface Analysis {
   name: string;
@@ -206,8 +207,8 @@ export const GymFood = () => {
                 <span className="text-sm">{L('مستوى الخطورة على الدايت','Diet risk level')}:</span>
                 <Badge variant={riskColor(result.riskLevel) as any}>{result.riskLevel}</Badge>
               </div>
-              {result.riskReason && <p className="text-sm text-muted-foreground">{result.riskReason}</p>}
-              {result.notes && <p className="text-sm">{result.notes}</p>}
+              {result.riskReason && <AIResponse content={result.riskReason} className="text-sm text-muted-foreground" />}
+              {result.notes && <AIResponse content={result.notes} className="text-sm" />}
             </div>
           )}
         </CardContent>
@@ -231,7 +232,7 @@ export const GymFood = () => {
             {asking ? <Loader2 className="h-4 w-4 animate-spin ms-2" /> : <Sparkles className="h-4 w-4 ms-2" />}
             {L('اقترح وجبات','Suggest meals')}
           </Button>
-          {answer && <div className="rounded-lg border border-border p-4 text-sm whitespace-pre-wrap">{answer}</div>}
+          {answer && <div className="rounded-lg border border-border p-4 text-sm"><AIResponse content={answer} /></div>}
         </CardContent>
       </Card>
 

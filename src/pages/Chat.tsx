@@ -25,6 +25,7 @@ import {
   Smile,
   X,
   Trash2,
+  Pencil,
 } from 'lucide-react';
 
 interface Message {
@@ -37,6 +38,7 @@ interface Message {
   flag_reason: string | null;
   reply_to_message_id: string | null;
   deleted_at?: string | null;
+  edited_at: string | null;
   created_at: string;
 }
 
@@ -120,6 +122,7 @@ const Chat = () => {
   const [messageReactions, setMessageReactions] = useState<Record<string, MessageReaction[]>>({});
   const [reactionMenuMessageId, setReactionMenuMessageId] = useState<string | null>(null);
   const [replyToMessage, setReplyToMessage] = useState<Message | null>(null);
+  const [editingMessage, setEditingMessage] = useState<Message | null>(null);
   const [newMessage, setNewMessage] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [otherParticipant, setOtherParticipant] = useState<Participant | null>(null);
@@ -525,6 +528,10 @@ const Chat = () => {
         return next;
       });
       if (replyToMessage?.id === message.id) setReplyToMessage(null);
+      if (editingMessage?.id === message.id) {
+        setEditingMessage(null);
+        setNewMessage('');
+      }
       setReactionMenuMessageId(null);
 
       if (data.storage_path) {
@@ -601,6 +608,20 @@ const Chat = () => {
     setSendingMessage(true);
 
     try {
+      if (editingMessage) {
+        const { data, error } = await supabase.rpc('edit_own_chat_message', {
+          _message_id: editingMessage.id,
+          _content: messageContent,
+        }).single();
+        if (error) throw error;
+        if (!data) throw new Error(L('لم يتم العثور على الرسالة', 'Message was not found'));
+        setMessages((current) => current.map((message) => message.id === data.id ? data : message));
+        setNewMessage('');
+        setEditingMessage(null);
+        toast({ title: L('تم تعديل الرسالة', 'Message updated') });
+        return;
+      }
+
       // Check content moderation
       const moderation = await checkContentModeration(messageContent);
 
@@ -797,6 +818,7 @@ const Chat = () => {
                       hour: '2-digit', 
                       minute: '2-digit' 
                     })}
+                    {message.edited_at && <span className="ms-2">{L('تم التعديل', 'edited')}</span>}
                   </span>
                   {Object.keys(reactionGroups).length > 0 && (
                     <div className="mt-2 flex flex-wrap gap-1">
@@ -819,7 +841,14 @@ const Chat = () => {
                         variant="ghost"
                         size="sm"
                         className="h-7 px-2 text-xs"
-                        onClick={() => { setReplyToMessage(message); setReactionMenuMessageId(null); }}
+                        onClick={() => {
+                          if (editingMessage) {
+                            setEditingMessage(null);
+                            setNewMessage('');
+                          }
+                          setReplyToMessage(message);
+                          setReactionMenuMessageId(null);
+                        }}
                         aria-label={L('الرد على الرسالة', 'Reply to message')}
                       ><Reply className="me-1 h-3.5 w-3.5" />{L('رد', 'Reply')}</Button>
                       <div className="relative">
@@ -849,7 +878,25 @@ const Chat = () => {
                     </div>
                   )}
                   {isOwn && !message.deleted_at && (
-                    <div className="mt-1 flex justify-end">
+                    <div className="mt-1 flex justify-end gap-1">
+                      {message.content && !message.file_url && openSession && !banned && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 px-2 text-xs"
+                          onClick={() => {
+                            setEditingMessage(message);
+                            setReplyToMessage(null);
+                            setNewMessage(message.content || '');
+                          }}
+                          disabled={Boolean(deletingMessageId)}
+                          aria-label={L('تعديل الرسالة', 'Edit message')}
+                        >
+                          <Pencil className="me-1 h-3.5 w-3.5" />
+                          {L('تعديل', 'Edit')}
+                        </Button>
+                      )}
                       <Button
                         type="button"
                         variant="ghost"
@@ -885,7 +932,25 @@ const Chat = () => {
           </div>
         ) : (
         <div className="max-w-2xl mx-auto flex flex-wrap items-center gap-2">
-          {replyToMessage && (
+          {editingMessage && (
+            <div className="flex w-full items-center justify-between gap-3 rounded-xl border-s-2 border-primary bg-muted/70 px-3 py-2 text-sm">
+              <div className="min-w-0">
+                <p className="font-semibold">{L('تعديل الرسالة', 'Editing message')}</p>
+                <p className="truncate text-muted-foreground">{editingMessage.content}</p>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 shrink-0"
+                onClick={() => { setEditingMessage(null); setNewMessage(''); }}
+                aria-label={L('إلغاء التعديل', 'Cancel editing')}
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+          )}
+          {!editingMessage && replyToMessage && (
             <div className="flex w-full items-center justify-between gap-3 rounded-xl border-s-2 border-primary bg-muted/70 px-3 py-2 text-sm">
               <div className="min-w-0">
                 <p className="font-semibold">{L('الرد على رسالة', 'Replying to message')}</p>
@@ -908,16 +973,16 @@ const Chat = () => {
           <input ref={fileRef} type="file" accept="image/*,video/*,audio/*,application/pdf,.doc,.docx" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void sendFile(f); e.target.value = ''; }} />
           <input ref={imageRef} type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void sendFile(f); e.target.value = ''; }} />
           <input ref={videoRef} type="file" accept="video/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void sendFile(f); e.target.value = ''; }} />
-          <Button size="icon" variant="outline" onClick={() => fileRef.current?.click()} disabled={uploading} aria-label={L('إرفاق صورة أو ملف', 'Attach image or file')}>
+          <Button size="icon" variant="outline" onClick={() => fileRef.current?.click()} disabled={uploading || Boolean(editingMessage)} aria-label={L('إرفاق صورة أو ملف', 'Attach image or file')}>
             <Paperclip className="w-4 h-4" />
           </Button>
-          <Button size="icon" variant="outline" onClick={() => imageRef.current?.click()} disabled={uploading} aria-label={L('إرسال صورة', 'Send image')}>
+          <Button size="icon" variant="outline" onClick={() => imageRef.current?.click()} disabled={uploading || Boolean(editingMessage)} aria-label={L('إرسال صورة', 'Send image')}>
             <ImageIcon className="w-4 h-4" />
           </Button>
-          <Button size="icon" variant="outline" onClick={() => videoRef.current?.click()} disabled={uploading} aria-label={L('إرسال فيديو', 'Send video')}>
+          <Button size="icon" variant="outline" onClick={() => videoRef.current?.click()} disabled={uploading || Boolean(editingMessage)} aria-label={L('إرسال فيديو', 'Send video')}>
             <Video className="w-4 h-4" />
           </Button>
-          <Button size="icon" variant={isRecording ? 'destructive' : 'outline'} onClick={() => void toggleVoiceRecording()} disabled={uploading} aria-label={isRecording ? L('إيقاف التسجيل وإرسال الصوت', 'Stop and send voice message') : L('تسجيل رسالة صوتية', 'Record a voice message')}>
+          <Button size="icon" variant={isRecording ? 'destructive' : 'outline'} onClick={() => void toggleVoiceRecording()} disabled={uploading || Boolean(editingMessage)} aria-label={isRecording ? L('إيقاف التسجيل وإرسال الصوت', 'Stop and send voice message') : L('تسجيل رسالة صوتية', 'Record a voice message')}>
             {isRecording ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
           </Button>
           <Input
