@@ -16,7 +16,8 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { toast } from 'sonner';
-import { BriefcaseMedical, ChevronDown, ChevronUp, Clock3, Loader2, Mail, Search, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react';
+import { BriefcaseMedical, ChevronDown, ChevronUp, Clock3, FileText, Link as LinkIcon, Loader2, Mail, Search, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react';
+import { AIResponse } from '@/components/AIResponse';
 
 type RegisteredAccount = {
   user_id: string;
@@ -62,6 +63,13 @@ type DoctorRequest = {
   workplace_type: string | null;
   workplace_name: string | null;
   workplace_address: string | null;
+  id_front_path: string;
+  id_back_path: string;
+  ai_identity_review: string | null;
+  cv_url: string | null;
+  cv_link: string | null;
+  portfolio_url: string | null;
+  ai_cv_review: string | null;
   status: string;
   rejection_reason: string | null;
   reviewed_at: string | null;
@@ -75,14 +83,17 @@ type DoctorProfile = {
   workplace_type: string | null;
   workplace_name: string | null;
   workplace_address: string | null;
+  cv_url: string | null;
   cv_link: string | null;
   portfolio_url: string | null;
+  ai_cv_review: string | null;
 };
 
 type AccountDetails = {
   identities: IdentityRecord[];
   doctorRequests: DoctorRequest[];
   doctorProfile: DoctorProfile | null;
+  loadErrors: string[];
 };
 
 const formatDate = (value: string | null, language: string) =>
@@ -130,26 +141,33 @@ export function AdminAccounts({
     return new Map(active.map((restriction) => [restriction.user_id, restriction]));
   }, [restrictions]);
 
-  const loadDetails = async (account: RegisteredAccount) => {
-    if (details[account.user_id]) return;
+  const loadDetails = async (account: RegisteredAccount, retry = false) => {
+    if (details[account.user_id] && !retry) return;
     setLoadingDetailsId(account.user_id);
     try {
       const [identityResult, doctorResult, profileResult] = await Promise.all([
         supabase.from('identity_applications').select('*').eq('user_id', account.user_id).order('created_at', { ascending: false }),
         supabase.from('doctor_verification_requests').select('*').eq('user_id', account.user_id).order('created_at', { ascending: false }),
-        supabase.from('doctors').select('id,specialty,bio,workplace_type,workplace_name,workplace_address,cv_link,portfolio_url').eq('user_id', account.user_id).maybeSingle(),
+        supabase.from('doctors').select('id,specialty,bio,workplace_type,workplace_name,workplace_address,cv_url,cv_link,portfolio_url,ai_cv_review').eq('user_id', account.user_id).maybeSingle(),
       ]);
-      if (identityResult.error || doctorResult.error || profileResult.error) {
-        throw identityResult.error || doctorResult.error || profileResult.error;
-      }
+      const loadErrors = [
+        identityResult.error && `${L('تعذّر تحميل سجل الهوية', 'Could not load identity history')}: ${identityResult.error.message}`,
+        doctorResult.error && `${L('تعذّر تحميل طلبات توثيق الطبيب', 'Could not load doctor applications')}: ${doctorResult.error.message}`,
+        profileResult.error && `${L('تعذّر تحميل الملف المهني الحالي', 'Could not load the current professional profile')}: ${profileResult.error.message}`,
+      ].filter((error): error is string => Boolean(error));
+      for (const error of loadErrors) console.error(error);
       setDetails((current) => ({
         ...current,
         [account.user_id]: {
-          identities: (identityResult.data ?? []) as IdentityRecord[],
-          doctorRequests: (doctorResult.data ?? []) as DoctorRequest[],
+          identities: identityResult.error ? [] : (identityResult.data ?? []) as IdentityRecord[],
+          doctorRequests: doctorResult.error ? [] : (doctorResult.data ?? []) as DoctorRequest[],
           doctorProfile: profileResult.data as DoctorProfile | null,
+          loadErrors,
         },
       }));
+      if (loadErrors.length) {
+        toast.error(L('تم تحميل البيانات المتاحة، لكن تعذّر تحميل بعض السجلات.', 'Available details loaded, but some records could not be fetched.'));
+      }
       void supabase.functions.invoke('admin-platform', {
         body: { action: 'read_account_details', userId: account.user_id },
       }).catch((error) => {
@@ -179,6 +197,29 @@ export function AdminAccounts({
       return;
     }
     window.open(data.signedUrl, '_blank', 'noopener,noreferrer');
+  };
+
+  const openCv = async (value: string) => {
+    if (/^https?:\/\//i.test(value)) {
+      window.open(value, '_blank', 'noopener,noreferrer');
+      return;
+    }
+
+    const path = value.startsWith('storage:') ? value.slice('storage:'.length) : value;
+    const { data, error } = await supabase.storage.from('doctor-cvs').createSignedUrl(path, 600);
+    if (error || !data) {
+      toast.error(error?.message || L('تعذّر فتح السيرة الذاتية', 'Could not open the CV'));
+      return;
+    }
+    window.open(data.signedUrl, '_blank', 'noopener,noreferrer');
+  };
+
+  const openExternalUrl = (value: string) => {
+    if (!/^https?:\/\//i.test(value)) {
+      toast.error(L('الرابط غير صالح', 'Invalid link'));
+      return;
+    }
+    window.open(value, '_blank', 'noopener,noreferrer');
   };
 
   const applyRestriction = async () => {
@@ -336,6 +377,14 @@ export function AdminAccounts({
                   <p className="text-sm text-muted-foreground">{L('تعذّر تحميل البيانات؛ أغلق وافتح التفاصيل لإعادة المحاولة.', 'Details could not be loaded. Close and reopen them to retry.')}</p>
                 ) : (
                   <>
+                    {accountDetails.loadErrors.length > 0 && (
+                      <div role="alert" className="space-y-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">
+                        {accountDetails.loadErrors.map((error) => <p key={error}>{error}</p>)}
+                        <Button size="sm" variant="outline" onClick={() => void loadDetails(account, true)} disabled={loadingDetailsId === account.user_id}>
+                          {L('إعادة تحميل البيانات', 'Retry loading details')}
+                        </Button>
+                      </div>
+                    )}
                     <section className="space-y-2">
                       <h3 className="font-semibold">{L('سجل توثيق الهوية', 'Identity verification history')}</h3>
                       {accountDetails.identities.length === 0
@@ -369,8 +418,17 @@ export function AdminAccounts({
                             <p><b>{L('عنوان السكن', 'Home address')}:</b> {request.home_address}</p>
                             {request.workplace_name && <p><b>{L('جهة العمل', 'Workplace')}:</b> {request.workplace_name}</p>}
                             {request.workplace_address && <p><b>{L('عنوان جهة العمل', 'Workplace address')}:</b> {request.workplace_address}</p>}
+                            {request.ai_identity_review && <div><b>{L('مراجعة الهوية آلياً', 'AI identity review')}:</b><AIResponse content={request.ai_identity_review} className="mt-1 text-muted-foreground" /></div>}
+                            {request.ai_cv_review && <div><b>{L('مراجعة السيرة الذاتية', 'CV review')}:</b><AIResponse content={request.ai_cv_review} className="mt-1 text-muted-foreground" /></div>}
                             {request.rejection_reason && <p className="text-destructive"><b>{L('سبب الرفض', 'Rejection reason')}:</b> {request.rejection_reason}</p>}
                             {request.reviewed_at && <p className="text-muted-foreground">{L('تاريخ المراجعة', 'Reviewed')}: {formatDate(request.reviewed_at, language)}</p>}
+                            <div className="flex flex-wrap gap-2">
+                              <Button size="sm" variant="outline" onClick={() => void openIdentityDocument(request.id_front_path)}>{L('عرض وجه البطاقة', 'View ID front')}</Button>
+                              <Button size="sm" variant="outline" onClick={() => void openIdentityDocument(request.id_back_path)}>{L('عرض ظهر البطاقة', 'View ID back')}</Button>
+                              {request.cv_url && <Button size="sm" variant="outline" onClick={() => void openCv(request.cv_url!)}><FileText className="me-1 h-4 w-4" />{L('عرض السيرة الذاتية', 'View CV')}</Button>}
+                              {request.cv_link && <Button size="sm" variant="outline" onClick={() => openExternalUrl(request.cv_link!)}><LinkIcon className="me-1 h-4 w-4" />{L('رابط السيرة الذاتية', 'CV link')}</Button>}
+                              {request.portfolio_url && <Button size="sm" variant="outline" onClick={() => openExternalUrl(request.portfolio_url!)}><LinkIcon className="me-1 h-4 w-4" />{L('رابط الأعمال', 'Portfolio link')}</Button>}
+                            </div>
                           </div>
                         ))}
                       {accountDetails.doctorProfile && (
@@ -380,7 +438,12 @@ export function AdminAccounts({
                           {accountDetails.doctorProfile.bio && <p><b>{L('النبذة', 'Bio')}:</b> {accountDetails.doctorProfile.bio}</p>}
                           {accountDetails.doctorProfile.workplace_name && <p><b>{L('جهة العمل', 'Workplace')}:</b> {accountDetails.doctorProfile.workplace_name}</p>}
                           {accountDetails.doctorProfile.workplace_address && <p><b>{L('العنوان المهني', 'Workplace address')}:</b> {accountDetails.doctorProfile.workplace_address}</p>}
-                          {accountDetails.doctorProfile.cv_link && <a className="text-primary underline" href={accountDetails.doctorProfile.cv_link} target="_blank" rel="noreferrer">{L('رابط السيرة الذاتية', 'CV link')}</a>}
+                          {accountDetails.doctorProfile.ai_cv_review && <div><b>{L('مراجعة السيرة الذاتية', 'CV review')}:</b><AIResponse content={accountDetails.doctorProfile.ai_cv_review} className="mt-1 text-muted-foreground" /></div>}
+                          <div className="mt-2 flex flex-wrap gap-2">
+                            {accountDetails.doctorProfile.cv_url && <Button size="sm" variant="outline" onClick={() => void openCv(accountDetails.doctorProfile!.cv_url!)}><FileText className="me-1 h-4 w-4" />{L('عرض السيرة الذاتية', 'View CV')}</Button>}
+                            {accountDetails.doctorProfile.cv_link && <Button size="sm" variant="outline" onClick={() => openExternalUrl(accountDetails.doctorProfile!.cv_link!)}><LinkIcon className="me-1 h-4 w-4" />{L('رابط السيرة الذاتية', 'CV link')}</Button>}
+                            {accountDetails.doctorProfile.portfolio_url && <Button size="sm" variant="outline" onClick={() => openExternalUrl(accountDetails.doctorProfile!.portfolio_url!)}><LinkIcon className="me-1 h-4 w-4" />{L('رابط الأعمال', 'Portfolio link')}</Button>}
+                          </div>
                         </div>
                       )}
                     </section>
