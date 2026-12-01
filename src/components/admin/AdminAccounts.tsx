@@ -134,12 +134,6 @@ export function AdminAccounts({
     if (details[account.user_id]) return;
     setLoadingDetailsId(account.user_id);
     try {
-      const { data: auditResult, error: auditError } = await supabase.functions.invoke('admin-platform', {
-        body: { action: 'read_account_details', userId: account.user_id },
-      });
-      if (auditError) throw auditError;
-      if (auditResult?.error) throw new Error(auditResult.error);
-
       const [identityResult, doctorResult, profileResult] = await Promise.all([
         supabase.from('identity_applications').select('*').eq('user_id', account.user_id).order('created_at', { ascending: false }),
         supabase.from('doctor_verification_requests').select('*').eq('user_id', account.user_id).order('created_at', { ascending: false }),
@@ -156,6 +150,11 @@ export function AdminAccounts({
           doctorProfile: profileResult.data as DoctorProfile | null,
         },
       }));
+      void supabase.functions.invoke('admin-platform', {
+        body: { action: 'read_account_details', userId: account.user_id },
+      }).catch((error) => {
+        console.warn('Could not record private account detail access:', error);
+      });
     } catch (error) {
       console.error('Could not load private account details:', error);
       toast.error(error instanceof Error ? error.message : L('تعذّر تحميل تفاصيل الحساب', 'Could not load account details'));
