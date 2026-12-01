@@ -9,7 +9,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { announceAiResponse } from '@/lib/aiResponse';
-import { getRegisteredUserName, getSiteCreatorReply } from '@/lib/siteIdentity';
+import { getSiteCreatorReply } from '@/lib/siteIdentity';
 import { AIResponse } from '@/components/AIResponse';
 
 type Msg = { role: 'user' | 'assistant'; content: string; rowId: string; editedAt: string | null };
@@ -190,8 +190,7 @@ export const AskMe = ({ standalone = false }: { standalone?: boolean }) => {
             { role: 'assistant' as const, content: row.answer },
           ]).slice(-10)
         : messages.slice(-10);
-      let creatorReply = getSiteCreatorReply(q);
-      if (creatorReply) creatorReply = getSiteCreatorReply(q, await getRegisteredUserName(user)) ?? creatorReply;
+      const creatorReply = getSiteCreatorReply(q);
       let answer: string;
       if (creatorReply) {
         answer = creatorReply;

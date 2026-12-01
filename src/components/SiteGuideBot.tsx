@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import { announceAiResponse } from '@/lib/aiResponse';
-import { getRegisteredUserName, getSiteCreatorReply } from '@/lib/siteIdentity';
+import { getSiteCreatorReply } from '@/lib/siteIdentity';
 import { AIResponse } from '@/components/AIResponse';
 
 interface Message {
@@ -204,13 +204,7 @@ export const SiteGuideBot = ({ onOpenChange }: SiteGuideBotProps = {}) => {
         }
       }
 
-      let creatorReply = getSiteCreatorReply(textToSend);
-      if (creatorReply) {
-        creatorReply = getSiteCreatorReply(
-          textToSend,
-          await getRegisteredUserName(session?.user ?? null),
-        ) ?? creatorReply;
-      }
+      const creatorReply = getSiteCreatorReply(textToSend);
       if (creatorReply) {
         setMessages(prev => [...prev, { text: creatorReply, isBot: true }]);
         announceAiResponse(creatorReply);

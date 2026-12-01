@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, RotateCcw, ShieldAlert, Sparkles } from 'lucide-react';
+import { ArrowDown, ArrowUp, CheckCircle2, RotateCcw, ShieldAlert, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { allFirstAidLessons } from '@/data/firstAidPracticeLessons';
@@ -7,7 +7,17 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import type { FirstAidGameId } from '@/hooks/useFirstAidProgress';
 
 /** A short, source-linked decision exercise; it teaches the first published step, not an AI-generated procedure. */
-export function RescueSimulator({ onComplete }: { onComplete: (gameId: FirstAidGameId) => Promise<unknown> }) {
+export function RescueSimulator({
+  onComplete,
+  completedDecisionIds,
+  completedSequenceIds,
+  onRecordCompletion,
+}: {
+  onComplete: (gameId: FirstAidGameId) => Promise<unknown>;
+  completedDecisionIds: number[];
+  completedSequenceIds: number[];
+  onRecordCompletion: (lessonId: number, mode: 'decision' | 'sequence') => Promise<void>;
+}) {
   const { L, language } = useLanguage();
   const scenarios = useMemo(() => allFirstAidLessons.filter((lesson) => lesson.scenario && lesson.sources?.length && lesson.stepsAr.length >= 4), []);
   const [scenarioIndex, setScenarioIndex] = useState(0);
@@ -27,13 +37,18 @@ export function RescueSimulator({ onComplete }: { onComplete: (gameId: FirstAidG
   const correctIndex = correctPosition;
   const prompt = language === 'ar' ? scenario.scenario!.patientPromptAr : scenario.scenario!.patientPromptEn;
   const sources = scenario.sources ?? [];
+  const decisionCompleted = completedDecisionIds.includes(scenario.id);
+  const sequenceCompleted = completedSequenceIds.includes(scenario.id);
 
   const resetSequence = () => { setSequence([...steps.keys()].reverse()); setSequenceChecked(false); };
   const next = () => { setScenarioIndex((i) => (i + 1) % scenarios.length); setChoice(null); setSequenceChecked(false); setMode('decision'); setSequence([]); };
   const checkSequence = () => {
     if (sequence.length !== steps.length) return;
     setSequenceChecked(true);
-    if (sequence.every((value, index) => value === index)) void onComplete('simulator-sequence');
+    if (sequence.every((value, index) => value === index)) {
+      void onRecordCompletion(scenario.id, 'sequence');
+      void onComplete('simulator-sequence');
+    }
   };
 
   return (
@@ -43,6 +58,14 @@ export function RescueSimulator({ onComplete }: { onComplete: (gameId: FirstAidG
           <div className="mb-2 flex items-center gap-2 text-primary"><ShieldAlert className="h-5 w-5" /><span className="font-bold">{L('محاكي الإنقاذ', 'Rescue Simulator')}</span><Sparkles className="h-4 w-4" /></div>
           <h2 className="text-lg font-bold">{language === 'ar' ? scenario.titleAr : scenario.titleEn}</h2>
           <p className="mt-2 leading-7 text-muted-foreground">{prompt}</p>
+          <div className="mt-3 flex flex-wrap gap-2 text-xs">
+            <span className={`inline-flex items-center gap-1 rounded-full px-3 py-1 font-semibold ${decisionCompleted ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-muted text-muted-foreground'}`}>
+              <CheckCircle2 className="h-3.5 w-3.5" />{L('قرار الإنقاذ', 'Rescue decision')}: {decisionCompleted ? L('محفوظ', 'saved') : L('لم يكتمل', 'not complete')}
+            </span>
+            <span className={`inline-flex items-center gap-1 rounded-full px-3 py-1 font-semibold ${sequenceCompleted ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-muted text-muted-foreground'}`}>
+              <CheckCircle2 className="h-3.5 w-3.5" />{L('ترتيب الخطوات', 'Step sequence')}: {sequenceCompleted ? L('محفوظ', 'saved') : L('لم يكتمل', 'not complete')}
+            </span>
+          </div>
           <p className="mt-2 text-xs text-muted-foreground">{L('تدريب تعليمي مبني على الدرس ومراجعه. لا تطبّق الإسعافات على شخص حقيقي دون تدريب مناسب.', 'Educational practice based on the lesson and its references. Do not perform first aid on a real person without suitable training.')}</p>
           <div className="mt-4 flex flex-wrap gap-2">
             <Button size="sm" variant={mode === 'decision' ? 'default' : 'outline'} onClick={() => { setMode('decision'); setChoice(null); }}>{L('اختر أول تصرف', 'Choose your action')}</Button>
@@ -51,7 +74,7 @@ export function RescueSimulator({ onComplete }: { onComplete: (gameId: FirstAidG
         </div>
         {mode === 'decision' ? <div className="grid gap-2 sm:grid-cols-2 md:w-[28rem]">
           {arranged.map((answer, index) => (
-              <Button key={`${scenario.id}-${index}`} variant={choice === null ? 'outline' : index === correctIndex ? 'default' : choice === index ? 'destructive' : 'outline'} className="h-auto min-h-12 justify-start whitespace-normal py-3 text-start" onClick={() => { setChoice(index); if (index === correctIndex) void onComplete('simulator-decision'); }} disabled={choice !== null}>
+              <Button key={`${scenario.id}-${index}`} variant={choice === null ? 'outline' : index === correctIndex ? 'default' : choice === index ? 'destructive' : 'outline'} className="h-auto min-h-12 justify-start whitespace-normal py-3 text-start" onClick={() => { setChoice(index); if (index === correctIndex) { void onRecordCompletion(scenario.id, 'decision'); void onComplete('simulator-decision'); } }} disabled={choice !== null}>
               {answer}
             </Button>
           ))}

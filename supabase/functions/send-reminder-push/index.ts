@@ -89,14 +89,18 @@ serve(async (request) => {
 
   const appointmentRows = (appointments ?? []) as Appointment[];
   const doctorIds = [...new Set(appointmentRows.map((appointment) => appointment.doctor_id))];
-  const doctorsResult = doctorIds.length
-    ? await supabase.from('doctors').select('id,user_id').in('id', doctorIds)
-    : { data: [], error: null };
-  if (doctorsResult.error) {
-    console.error('Could not load doctors for appointment reminders:', doctorsResult.error);
+  const [doctorsResult, adminsResult] = await Promise.all([
+    doctorIds.length
+      ? supabase.from('doctors').select('id,user_id').in('id', doctorIds)
+      : Promise.resolve({ data: [], error: null }),
+    supabase.from('user_roles').select('user_id').eq('role', 'admin'),
+  ]);
+  if (doctorsResult.error || adminsResult.error) {
+    console.error('Could not load participants for appointment reminders:', doctorsResult.error || adminsResult.error);
     return jsonResponse({ error: 'Could not load appointment doctors' }, 500);
   }
   const doctorUserById = new Map((doctorsResult.data ?? []).map((doctor) => [doctor.id, doctor.user_id]));
+  const adminUserIds = (adminsResult.data ?? []).map((admin) => admin.user_id);
   const chatByBookingId = new Map<string, string>();
   const sessionStartRows: {
     booking_id: string;
@@ -105,6 +109,17 @@ serve(async (request) => {
     event_type: string;
     title: string;
     body: string;
+    href: string;
+  }[] = [];
+  const adminSessionRows: {
+    recipient_user_id: string;
+    booking_id: string;
+    conversation_id: string;
+    event_type: 'upcoming' | 'session_started';
+    title_ar: string;
+    title_en: string;
+    body_ar: string;
+    body_en: string;
     href: string;
   }[] = [];
   for (const appointment of appointmentRows) {
@@ -119,7 +134,36 @@ serve(async (request) => {
       continue;
     }
     chatByBookingId.set(appointment.id, conversation.id);
+    if (elapsed < 0 && elapsed >= -30 * 60 * 1000) {
+      for (const recipientUserId of adminUserIds) {
+        adminSessionRows.push({
+          recipient_user_id: recipientUserId,
+          booking_id: appointment.id,
+          conversation_id: conversation.id,
+          event_type: 'upcoming',
+          title_ar: 'جلسة طبية قادمة',
+          title_en: 'Upcoming medical session',
+          body_ar: 'لديك جلسة طبية قادمة. اضغط لعرضها بوضع القراءة فقط.',
+          body_en: 'An upcoming medical session is scheduled. Open it in read-only mode.',
+          href: `/admin?tab=sessions&booking=${appointment.id}`,
+        });
+      }
+    }
     if (elapsed < 0 || elapsed >= 15 * 60 * 1000) continue;
+
+    for (const recipientUserId of adminUserIds) {
+      adminSessionRows.push({
+        recipient_user_id: recipientUserId,
+        booking_id: appointment.id,
+        conversation_id: conversation.id,
+        event_type: 'session_started',
+        title_ar: 'بدأ موعد جلسة طبية',
+        title_en: 'Medical session started',
+        body_ar: 'بدأت جلسة طبية. اضغط للاطلاع عليها بوضع القراءة فقط.',
+        body_en: 'A medical session has started. Open it in read-only mode.',
+        href: `/admin?tab=sessions&booking=${appointment.id}`,
+      });
+    }
 
     const recipients = new Set([appointment.user_id, doctorUserById.get(appointment.doctor_id)].filter((id): id is string => Boolean(id)));
     for (const recipientUserId of recipients) {
@@ -145,6 +189,17 @@ serve(async (request) => {
       return jsonResponse({ error: 'Could not create appointment notifications' }, 500);
     }
     inAppNotificationsCreated = data?.length ?? 0;
+  }
+
+  if (adminSessionRows.length) {
+    for (let offset = 0; offset < adminSessionRows.length; offset += 100) {
+      const { error } = await supabase.from('admin_session_notifications')
+        .upsert(adminSessionRows.slice(offset, offset + 100), { onConflict: 'booking_id,recipient_user_id,event_type', ignoreDuplicates: true });
+      if (error) {
+        console.error('Could not create administrator session notifications:', error);
+        return jsonResponse({ error: 'Could not create administrator session notifications' }, 500);
+      }
+    }
   }
 
   if (!vapidPublicKey || !vapidPrivateKey || !vapidSubject) {

@@ -9,7 +9,7 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 
-type NotificationKind = 'chat' | 'application' | 'appointment';
+type NotificationKind = 'chat' | 'application' | 'appointment' | 'support' | 'admin-session';
 type NotificationItem = {
   id: string;
   kind: NotificationKind;
@@ -30,15 +30,23 @@ const Notifications = () => {
   const loadNotifications = useCallback(async () => {
     if (!user) return;
     setIsLoading(true);
-    const [chats, applications, appointments] = await Promise.all([
+    const [chats, applications, appointments, support, adminRole] = await Promise.all([
       supabase.from('chat_notifications').select('*').eq('recipient_user_id', user.id).order('created_at', { ascending: false }).limit(50),
       supabase.from('doctor_application_notifications').select('*').eq('recipient_user_id', user.id).order('created_at', { ascending: false }).limit(50),
       supabase.from('appointment_notifications').select('*').eq('recipient_user_id', user.id).order('created_at', { ascending: false }).limit(50),
+      supabase.from('admin_support_notifications').select('*').eq('recipient_user_id', user.id).order('created_at', { ascending: false }).limit(50),
+      supabase.rpc('has_role', { _user_id: user.id, _role: 'admin' }),
     ]);
+    const adminSessions = !adminRole.error && adminRole.data
+      ? await supabase.from('admin_session_notifications').select('*').eq('recipient_user_id', user.id).order('created_at', { ascending: false }).limit(50)
+      : null;
 
     if (chats.error) console.error('Could not load chat notifications:', chats.error);
     if (applications.error) console.error('Could not load application notifications:', applications.error);
     if (appointments.error) console.error('Could not load appointment notifications:', appointments.error);
+    if (support.error) console.error('Could not load support notifications:', support.error);
+    if (adminRole.error) console.error('Could not verify admin notifications:', adminRole.error);
+    if (adminSessions?.error) console.error('Could not load admin session notifications:', adminSessions.error);
 
     const merged: NotificationItem[] = [
       ...(chats.data ?? []).map((item) => ({
@@ -68,10 +76,28 @@ const Notifications = () => {
         is_read: item.is_read,
         created_at: item.created_at,
       })),
+      ...(support.data ?? []).map((item) => ({
+        id: item.id,
+        kind: 'support' as const,
+        title: L('رسالة جديدة من الدعم', 'New support message'),
+        body: item.preview,
+        href: `/support?thread=${item.thread_id}`,
+        is_read: item.is_read,
+        created_at: item.created_at,
+      })),
+      ...(adminSessions?.data ?? []).map((item) => ({
+        id: item.id,
+        kind: 'admin-session' as const,
+        title: language === 'ar' ? item.title_ar : item.title_en,
+        body: language === 'ar' ? item.body_ar : item.body_en,
+        href: item.href,
+        is_read: item.is_read,
+        created_at: item.created_at,
+      })),
     ].sort((left, right) => new Date(right.created_at).getTime() - new Date(left.created_at).getTime());
     setItems(merged);
     setIsLoading(false);
-  }, [L, user]);
+  }, [L, language, user]);
 
   useEffect(() => {
     if (loading) return;
@@ -85,6 +111,8 @@ const Notifications = () => {
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_notifications', filter: `recipient_user_id=eq.${user.id}` }, () => void loadNotifications())
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'doctor_application_notifications', filter: `recipient_user_id=eq.${user.id}` }, () => void loadNotifications())
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'appointment_notifications', filter: `recipient_user_id=eq.${user.id}` }, () => void loadNotifications())
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'admin_support_notifications', filter: `recipient_user_id=eq.${user.id}` }, () => void loadNotifications())
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'admin_session_notifications', filter: `recipient_user_id=eq.${user.id}` }, () => void loadNotifications())
       .subscribe();
 
     return () => { void supabase.removeChannel(channel); };
@@ -96,14 +124,22 @@ const Notifications = () => {
         ? await supabase.from('chat_notifications').update({ is_read: true }).eq('id', item.id)
         : item.kind === 'application'
           ? await supabase.from('doctor_application_notifications').update({ is_read: true }).eq('id', item.id)
-          : await supabase.from('appointment_notifications').update({ is_read: true }).eq('id', item.id);
+          : item.kind === 'appointment'
+            ? await supabase.from('appointment_notifications').update({ is_read: true }).eq('id', item.id)
+            : item.kind === 'support'
+              ? await supabase.from('admin_support_notifications').update({ is_read: true }).eq('id', item.id)
+              : await supabase.from('admin_session_notifications').update({ is_read: true }).eq('id', item.id);
       if (result.error) toast.error(L('تعذر تحديث حالة الإشعار', 'Could not update notification status'));
       else setItems((current) => current.map((notification) => notification.id === item.id && notification.kind === item.kind ? { ...notification, is_read: true } : notification));
     }
     navigate(item.href);
   };
 
-  const getIcon = (kind: NotificationKind) => kind === 'chat' ? MessageSquare : kind === 'appointment' ? CalendarDays : Stethoscope;
+  const getIcon = (kind: NotificationKind) => kind === 'chat' || kind === 'support'
+    ? MessageSquare
+    : kind === 'appointment' || kind === 'admin-session'
+      ? CalendarDays
+      : Stethoscope;
 
   return (
     <div className="min-h-screen bg-background">

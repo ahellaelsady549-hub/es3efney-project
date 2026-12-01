@@ -14,6 +14,48 @@ export type Database = {
   }
   public: {
     Tables: {
+      account_suspensions: {
+        Row: { id: string; user_id: string; ends_at: string; reason: string; created_by: string | null; created_at: string }
+        Insert: { id?: string; user_id: string; ends_at: string; reason: string; created_by?: string | null; created_at?: string }
+        Update: { id?: string; user_id?: string; ends_at?: string; reason?: string; created_by?: string | null; created_at?: string }
+        Relationships: []
+      }
+      terms_acceptances: {
+        Row: { user_id: string; terms_version: string; accepted_at: string }
+        Insert: { user_id: string; terms_version: string; accepted_at?: string }
+        Update: { user_id?: string; terms_version?: string; accepted_at?: string }
+        Relationships: []
+      }
+      admin_action_audit: {
+        Row: { id: string; actor_user_id: string | null; target_user_id: string | null; action: string; resource_id: string | null; metadata: Json; created_at: string }
+        Insert: { id?: string; actor_user_id?: string | null; target_user_id?: string | null; action: string; resource_id?: string | null; metadata?: Json; created_at?: string }
+        Update: { id?: string; actor_user_id?: string | null; target_user_id?: string | null; action?: string; resource_id?: string | null; metadata?: Json; created_at?: string }
+        Relationships: []
+      }
+      admin_session_notifications: {
+        Row: { id: string; recipient_user_id: string; booking_id: string | null; conversation_id: string | null; event_type: string; title_ar: string; title_en: string; body_ar: string; body_en: string; href: string; is_read: boolean; created_at: string }
+        Insert: { id?: string; recipient_user_id: string; booking_id?: string | null; conversation_id?: string | null; event_type: string; title_ar: string; title_en: string; body_ar: string; body_en: string; href: string; is_read?: boolean; created_at?: string }
+        Update: { id?: string; recipient_user_id?: string; booking_id?: string | null; conversation_id?: string | null; event_type?: string; title_ar?: string; title_en?: string; body_ar?: string; body_en?: string; href?: string; is_read?: boolean; created_at?: string }
+        Relationships: []
+      }
+      admin_support_threads: {
+        Row: { id: string; user_id: string; created_by: string | null; status: string; created_at: string; updated_at: string }
+        Insert: { id?: string; user_id: string; created_by?: string | null; status?: string; created_at?: string; updated_at?: string }
+        Update: { id?: string; user_id?: string; created_by?: string | null; status?: string; created_at?: string; updated_at?: string }
+        Relationships: []
+      }
+      admin_support_messages: {
+        Row: { id: string; thread_id: string; sender_user_id: string; content: string; created_at: string }
+        Insert: { id?: string; thread_id: string; sender_user_id: string; content: string; created_at?: string }
+        Update: { id?: string; thread_id?: string; sender_user_id?: string; content?: string; created_at?: string }
+        Relationships: []
+      }
+      admin_support_notifications: {
+        Row: { id: string; recipient_user_id: string; thread_id: string; message_id: string; sender_user_id: string; preview: string; is_read: boolean; created_at: string }
+        Insert: { id?: string; recipient_user_id: string; thread_id: string; message_id: string; sender_user_id: string; preview?: string; is_read?: boolean; created_at?: string }
+        Update: { id?: string; recipient_user_id?: string; thread_id?: string; message_id?: string; sender_user_id?: string; preview?: string; is_read?: boolean; created_at?: string }
+        Relationships: []
+      }
       student_learning_items: {
         Row: { id: string; user_id: string; item_type: string; title: string; content: Json; created_at: string; updated_at: string }
         Insert: { id?: string; user_id: string; item_type: string; title: string; content?: Json; created_at?: string; updated_at?: string }
@@ -60,6 +102,18 @@ export type Database = {
           lesson_id?: number
           user_id?: string
         }
+        Relationships: []
+      }
+      first_aid_runner_records: {
+        Row: { best_coins: number; best_rounds: number; best_score: number; updated_at: string; user_id: string }
+        Insert: { best_coins?: number; best_rounds?: number; best_score?: number; updated_at?: string; user_id: string }
+        Update: { best_coins?: number; best_rounds?: number; best_score?: number; updated_at?: string; user_id?: string }
+        Relationships: []
+      }
+      first_aid_simulator_progress: {
+        Row: { decision_completed_at: string | null; lesson_id: number; sequence_completed_at: string | null; updated_at: string; user_id: string }
+        Insert: { decision_completed_at?: string | null; lesson_id: number; sequence_completed_at?: string | null; updated_at?: string; user_id: string }
+        Update: { decision_completed_at?: string | null; lesson_id?: number; sequence_completed_at?: string | null; updated_at?: string; user_id?: string }
         Relationships: []
       }
       ask_me_history: {
@@ -1101,6 +1155,57 @@ export type Database = {
         }
         Relationships: []
       }
+      user_reports: {
+        Row: {
+          admin_notes: string | null
+          anonymized_at: string | null
+          created_at: string
+          id: string
+          image_path: string | null
+          reason: string
+          reporter_id: string | null
+          reviewed_at: string | null
+          reviewed_by: string | null
+          status: string
+          target_doctor_id: string | null
+          target_type: string
+          target_user_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          admin_notes?: string | null
+          anonymized_at?: string | null
+          created_at?: string
+          id?: string
+          image_path?: string | null
+          reason: string
+          reporter_id?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          status?: string
+          target_doctor_id?: string | null
+          target_type: string
+          target_user_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          admin_notes?: string | null
+          anonymized_at?: string | null
+          created_at?: string
+          id?: string
+          image_path?: string | null
+          reason?: string
+          reporter_id?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          status?: string
+          target_doctor_id?: string | null
+          target_type?: string
+          target_user_id?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       doctors_public: {
@@ -1212,6 +1317,14 @@ export type Database = {
         Args: { p_mission_day: string }
         Returns: { points: number; current_streak: number; last_active: string; claimed: boolean }[]
       }
+      save_first_aid_runner_record: {
+        Args: { p_coins: number; p_rounds: number; p_score: number }
+        Returns: { best_coins: number; best_rounds: number; best_score: number }[]
+      }
+      record_first_aid_simulator_progress: {
+        Args: { p_lesson_id: number; p_mode: string }
+        Returns: { decision_completed: boolean; sequence_completed: boolean }[]
+      }
       get_public_site_stats: { Args: never; Returns: Json }
       get_community_stats: { Args: never; Returns: Json }
       get_doctors_public: {
@@ -1227,6 +1340,44 @@ export type Database = {
           updated_at: string
           user_id: string
         }[]
+      }
+      get_doctor_profiles_public: {
+        Args: never
+        Returns: {
+          avatar_url: string | null
+          bio: string | null
+          full_name: string | null
+          id: string
+          is_verified: boolean
+          rating: number | null
+          rating_count: number
+          specialty: string
+          user_id: string
+          workplace_name: string | null
+          workplace_type: string | null
+        }[]
+      }
+      get_reportable_users: {
+        Args: { p_search: string }
+        Returns: {
+          avatar_url: string | null
+          full_name: string
+          user_id: string
+        }[]
+      }
+      create_user_report: {
+        Args: {
+          p_image_path?: string | null
+          p_reason: string
+          p_target_doctor_id: string | null
+          p_target_type: string
+          p_target_user_id: string | null
+        }
+        Returns: string
+      }
+      review_user_report: {
+        Args: { p_admin_notes?: string | null; p_report_id: string; p_status: string }
+        Returns: undefined
       }
       get_pending_doctors: {
         Args: never

@@ -7,6 +7,13 @@ export interface FirstAidProgress {
   pendingMissionDays: string[];
   pendingGameClaims: string[];
   claimedGameKeys: string[];
+  runnerBestScore: number;
+  runnerBestCoins: number;
+  runnerBestRounds: number;
+  pendingRunnerResults: string[];
+  completedSimulatorDecisionIds: number[];
+  completedSimulatorSequenceIds: number[];
+  pendingSimulatorCompletions: string[];
 }
 
 export const FIRST_AID_PROGRESS_KEY = 'es3efny_first_aid_progress';
@@ -20,6 +27,13 @@ export const emptyFirstAidProgress: FirstAidProgress = {
   pendingMissionDays: [],
   pendingGameClaims: [],
   claimedGameKeys: [],
+  runnerBestScore: 0,
+  runnerBestCoins: 0,
+  runnerBestRounds: 0,
+  pendingRunnerResults: [],
+  completedSimulatorDecisionIds: [],
+  completedSimulatorSequenceIds: [],
+  pendingSimulatorCompletions: [],
 };
 
 const getToday = () => new Date().toISOString().slice(0, 10);
@@ -49,6 +63,29 @@ export const readFirstAidProgress = (key: string): FirstAidProgress => {
         : [],
       claimedGameKeys: Array.isArray(value.claimedGameKeys)
         ? value.claimedGameKeys.filter((claim): claim is string => typeof claim === 'string' && /^[a-z-]+\|\d{4}-\d{2}-\d{2}$/.test(claim))
+        : [],
+      runnerBestScore: Number.isInteger(value.runnerBestScore) ? Math.min(50, Math.max(0, value.runnerBestScore ?? 0)) : 0,
+      runnerBestCoins: Number.isInteger(value.runnerBestCoins) ? Math.min(100, Math.max(0, value.runnerBestCoins ?? 0)) : 0,
+      runnerBestRounds: Number.isInteger(value.runnerBestRounds) ? Math.min(5, Math.max(0, value.runnerBestRounds ?? 0)) : 0,
+      pendingRunnerResults: Array.isArray(value.pendingRunnerResults)
+        ? value.pendingRunnerResults.filter((result): result is string => {
+            if (typeof result !== 'string' || !/^\d+\|\d+\|\d+$/.test(result)) return false;
+            const [score, coins, rounds] = result.split('|').map(Number);
+            return score <= 50 && coins <= 100 && rounds >= 1 && rounds <= 5 && score <= rounds * 10 && score % 10 === 0;
+          })
+        : [],
+      completedSimulatorDecisionIds: Array.isArray(value.completedSimulatorDecisionIds)
+        ? value.completedSimulatorDecisionIds.filter((id): id is number => Number.isInteger(id) && id > 0 && id <= 501)
+        : [],
+      completedSimulatorSequenceIds: Array.isArray(value.completedSimulatorSequenceIds)
+        ? value.completedSimulatorSequenceIds.filter((id): id is number => Number.isInteger(id) && id > 0 && id <= 501)
+        : [],
+      pendingSimulatorCompletions: Array.isArray(value.pendingSimulatorCompletions)
+        ? value.pendingSimulatorCompletions.filter((claim): claim is string => {
+            if (typeof claim !== 'string' || !/^\d+\|(decision|sequence)$/.test(claim)) return false;
+            const lessonId = Number(claim.split('|')[0]);
+            return lessonId >= 1 && lessonId <= 501;
+          })
         : [],
     };
   } catch (error) {

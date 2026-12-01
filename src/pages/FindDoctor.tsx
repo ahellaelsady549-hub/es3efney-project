@@ -16,8 +16,9 @@ import {
   Search, 
   Star, 
   MessageCircle, 
-  Home, 
-  Heart,
+  Info,
+  BriefcaseMedical,
+  Flag,
   UserCheck,
   Filter,
   Loader2
@@ -31,13 +32,13 @@ interface Doctor {
   user_id: string;
   specialty: string;
   bio: string | null;
-  rating: number;
+  workplace_type: string | null;
+  workplace_name: string | null;
+  full_name: string | null;
+  avatar_url: string | null;
+  rating: number | null;
   rating_count: number;
   is_verified: boolean;
-  profile?: {
-    full_name: string | null;
-    avatar_url: string | null;
-  };
 }
 
 const FindDoctor = () => {
@@ -51,6 +52,7 @@ const FindDoctor = () => {
   const [selectedSpecialty, setSelectedSpecialty] = useState<string>('all');
   const [isLoading, setIsLoading] = useState(true);
   const [selectedDoctor, setSelectedDoctor] = useState<Doctor | null>(null);
+  const [viewDoctor, setViewDoctor] = useState<Doctor | null>(null);
   const [userRating, setUserRating] = useState(0);
   const [userReview, setUserReview] = useState('');
 
@@ -64,7 +66,7 @@ const FindDoctor = () => {
       });
       navigate('/auth');
     }
-  }, [user, loading, navigate, toast]);
+  }, [user, loading, navigate, toast, L]);
 
   useEffect(() => {
     if (user) {
@@ -73,28 +75,25 @@ const FindDoctor = () => {
   }, [user]);
 
   useEffect(() => {
-    filterDoctors();
+    let filtered = [...doctors];
+    if (searchQuery) {
+      filtered = filtered.filter((doc) =>
+        doc.full_name?.toLowerCase().includes(searchQuery.toLowerCase())
+        || doc.bio?.toLowerCase().includes(searchQuery.toLowerCase()),
+      );
+    }
+    if (selectedSpecialty !== 'all') {
+      filtered = filtered.filter((doc) => doc.specialty === selectedSpecialty);
+    }
+    setFilteredDoctors(filtered);
   }, [doctors, searchQuery, selectedSpecialty]);
 
   const fetchDoctors = async () => {
     setIsLoading(true);
     try {
-      // This RPC exposes only public doctor fields and omits community-banned doctors.
-      const { data, error } = await supabase
-        .rpc('get_doctors_public');
-
+      const { data, error } = await supabase.rpc('get_doctor_profiles_public');
       if (error) throw error;
-
-      // Fetch profiles using secure view (hides email)
-      if (data) {
-        const doctorsWithProfiles = await Promise.all(
-          data.map(async (doctor) => {
-            const { data: profiles } = await supabase.rpc('get_profile_public', { profile_user_id: doctor.user_id });
-            return { ...doctor, profile: profiles?.[0] ?? null };
-          })
-        );
-        setDoctors(doctorsWithProfiles.filter((doctor: Doctor) => doctor.user_id !== user?.id));
-      }
+      setDoctors(data ?? []);
     } catch (error) {
       console.error('Error fetching doctors:', error);
     } finally {
@@ -102,26 +101,9 @@ const FindDoctor = () => {
     }
   };
 
-  const filterDoctors = () => {
-    let filtered = [...doctors];
-
-    if (searchQuery) {
-      filtered = filtered.filter(doc => 
-        doc.profile?.full_name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        doc.bio?.toLowerCase().includes(searchQuery.toLowerCase())
-      );
-    }
-
-    if (selectedSpecialty && selectedSpecialty !== 'all') {
-      filtered = filtered.filter(doc => doc.specialty === selectedSpecialty);
-    }
-
-    setFilteredDoctors(filtered);
-  };
-
   const getSpecialtyLabel = (value: string) => {
     const spec = medicalSpecialties.find(s => s.value === value);
-    return spec?.labelAr || value;
+    return spec ? L(spec.labelAr, spec.labelEn) : value;
   };
 
   const startConversation = async (doctor: Doctor) => {
@@ -249,7 +231,7 @@ const FindDoctor = () => {
                     <SelectItem value="all">{L('جميع التخصصات','All specialties')}</SelectItem>
                     {medicalSpecialties.map(spec => (
                       <SelectItem key={spec.value} value={spec.value}>
-                        {spec.labelAr}
+                        {L(spec.labelAr, spec.labelEn)}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -277,15 +259,15 @@ const FindDoctor = () => {
                 <CardHeader className="pb-2">
                   <div className="flex items-start gap-4">
                     <Avatar className="w-16 h-16">
-                      <AvatarImage src={doctor.profile?.avatar_url || ''} />
+                      <AvatarImage src={doctor.avatar_url || ''} />
                       <AvatarFallback className="bg-primary/10 text-primary text-xl">
-                        {doctor.profile?.full_name?.charAt(0) || L('د','D')}
+                        {doctor.full_name?.charAt(0) || L('د','D')}
                       </AvatarFallback>
                     </Avatar>
                     <div className="flex-1">
                       <div className="flex items-center gap-2">
                         <CardTitle className="text-lg">
-                          {L('د.','Dr.')} {doctor.profile?.full_name || L('طبيب','Doctor')}
+                          {L('د.','Dr.')} {doctor.full_name || L('طبيب','Doctor')}
                         </CardTitle>
                         {doctor.is_verified && (
                           <UserCheck className="w-4 h-4 text-green-500" />
@@ -304,7 +286,7 @@ const FindDoctor = () => {
                       {[1, 2, 3, 4, 5].map(star => (
                         <Star
                           key={star}
-                          className={`w-4 h-4 ${star <= Math.round(doctor.rating) ? 'text-yellow-400 fill-yellow-400' : 'text-gray-300'}`}
+                          className={`w-4 h-4 ${star <= Math.round(doctor.rating ?? 0) ? 'text-yellow-400 fill-yellow-400' : 'text-gray-300'}`}
                         />
                       ))}
                     </div>
@@ -317,6 +299,12 @@ const FindDoctor = () => {
                   {doctor.bio && (
                     <p className="text-sm text-muted-foreground line-clamp-2">
                       {doctor.bio}
+                    </p>
+                  )}
+                  {doctor.workplace_name && (
+                    <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                      <BriefcaseMedical className="h-4 w-4 shrink-0" />
+                      <span>{doctor.workplace_name}</span>
                     </p>
                   )}
 
@@ -337,6 +325,68 @@ const FindDoctor = () => {
                       <MessageCircle className="w-4 h-4 ml-2" />
                       {L('محادثة','Chat')}
                     </Button>
+                    <Dialog
+                      open={viewDoctor?.id === doctor.id}
+                      onOpenChange={(open) => setViewDoctor(open ? doctor : null)}
+                    >
+                      <DialogTrigger asChild>
+                        <Button size="sm" variant="outline" aria-label={L('عرض الملف المهني','View professional profile')}>
+                          <Info className="h-4 w-4" />
+                          <span className="ms-2">{L('الملف','Profile')}</span>
+                        </Button>
+                      </DialogTrigger>
+                      <DialogContent className="max-h-[85vh] overflow-y-auto">
+                        <DialogHeader>
+                          <DialogTitle>{L('الملف المهني للطبيب','Doctor professional profile')}</DialogTitle>
+                        </DialogHeader>
+                        <div className="space-y-4">
+                          <div className="flex items-center gap-3">
+                            <Avatar className="h-14 w-14">
+                              <AvatarImage src={doctor.avatar_url || ''} />
+                              <AvatarFallback>{doctor.full_name?.charAt(0) || L('د','D')}</AvatarFallback>
+                            </Avatar>
+                            <div>
+                              <p className="font-semibold">{L('د.','Dr.')} {doctor.full_name || L('طبيب','Doctor')}</p>
+                              <Badge variant="secondary">{getSpecialtyLabel(doctor.specialty)}</Badge>
+                            </div>
+                          </div>
+                          {doctor.bio && (
+                            <section className="space-y-1">
+                              <h3 className="text-sm font-semibold">{L('نبذة','About')}</h3>
+                              <p className="whitespace-pre-wrap text-sm leading-6 text-muted-foreground">{doctor.bio}</p>
+                            </section>
+                          )}
+                          {doctor.workplace_name && (
+                            <section className="space-y-1">
+                              <h3 className="text-sm font-semibold">{L('جهة العمل','Workplace')}</h3>
+                              <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                                <BriefcaseMedical className="h-4 w-4" />
+                                {doctor.workplace_type === 'clinic' ? L('عيادة', 'Clinic') : doctor.workplace_type === 'hospital' ? L('مستشفى', 'Hospital') : ''}
+                                {doctor.workplace_type ? ' — ' : ''}
+                                {doctor.workplace_name}
+                              </p>
+                            </section>
+                          )}
+                          {doctor.is_verified && (
+                            <p className="flex items-center gap-2 text-sm text-green-600">
+                              <UserCheck className="h-4 w-4" />
+                              {L('تمت مراجعة الملف من إدارة المنصة','Profile reviewed by the platform admin')}
+                            </p>
+                          )}
+                          <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => {
+                              setViewDoctor(null);
+                              navigate(`/report?type=doctor&target=${encodeURIComponent(doctor.id)}`);
+                            }}
+                          >
+                            <Flag className="me-2 h-4 w-4" />
+                            {L('الإبلاغ عن الطبيب','Report this doctor')}
+                          </Button>
+                        </div>
+                      </DialogContent>
+                    </Dialog>
                     <Dialog>
                       <DialogTrigger asChild>
                         <Button 
@@ -348,7 +398,7 @@ const FindDoctor = () => {
                       </DialogTrigger>
                       <DialogContent>
                         <DialogHeader>
-                          <DialogTitle>{L('تقييم د.','Rate Dr.')} {doctor.profile?.full_name}</DialogTitle>
+                          <DialogTitle>{L('تقييم د.','Rate Dr.')} {doctor.full_name}</DialogTitle>
                         </DialogHeader>
                         <div className="space-y-4 py-4">
                           <div className="flex justify-center gap-2">

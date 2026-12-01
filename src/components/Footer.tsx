@@ -21,6 +21,7 @@ export const Footer = () => {
     { to: '/find-doctor', label: L('ابحث عن طبيب', 'Find a doctor') },
     { to: '/ask-me', label: L('اسألني', 'Ask me') },
     { to: '/articles', label: L('المقالات الصحية', 'Health articles') },
+    { to: '/report', label: L('الإبلاغ عن مستخدم أو طبيب', 'Report a user or doctor') },
     { to: '/about', label: L('من نحن', 'About us') },
     { to: '/how-to-use', label: L('كتالوج المنصة', 'Platform catalog') },
   ];

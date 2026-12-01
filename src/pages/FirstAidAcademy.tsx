@@ -139,7 +139,16 @@ const FirstAidIllustration = ({ stepNumber, stepLabel, illustration }: {
 const FirstAidAcademy = () => {
   const { L, language } = useLanguage();
   const { user } = useAuth();
-  const { progress, leaderboard, syncStatus, completeLesson, completeDailyMission, completeGameActivity } = useFirstAidProgress();
+  const {
+    progress,
+    leaderboard,
+    syncStatus,
+    completeLesson,
+    completeDailyMission,
+    completeGameActivity,
+    recordSimulatorCompletion,
+    saveRunnerResult,
+  } = useFirstAidProgress();
   const [activeLessonId, setActiveLessonId] = useState(allFirstAidLessons[0]?.id ?? 0);
   const [search, setSearch] = useState('');
   const [stepIndex, setStepIndex] = useState(0);
@@ -346,6 +355,9 @@ const FirstAidAcademy = () => {
   };
 
   const completedLessons = new Set(progress.completedLessonIds);
+  const courseProgress = allFirstAidLessons.length
+    ? Math.round((completedLessons.size / allFirstAidLessons.length) * 100)
+    : 0;
   const firstIncompleteIndex = allFirstAidLessons.findIndex((tip) => !completedLessons.has(tip.id));
   const isLessonUnlocked = (lessonId: number) => {
     const index = allFirstAidLessons.findIndex((tip) => tip.id === lessonId);
@@ -387,12 +399,13 @@ const FirstAidAcademy = () => {
           <div className="mt-6 max-w-xl">
             <div className="mb-2 flex items-center justify-between text-sm">
               <span>{L('تقدمك في الدورة', 'Your course progress')}</span>
-              <span>{completedLessons.size} / {allFirstAidLessons.length}</span>
+              <span className="font-semibold tabular-nums">{completedLessons.size} / {allFirstAidLessons.length} · {courseProgress}%</span>
             </div>
             <Progress
-              value={(completedLessons.size / allFirstAidLessons.length) * 100}
+              value={courseProgress}
               aria-label={L('التقدم في الدورة', 'Course progress')}
-              className="h-3 bg-white/25 [&>div]:bg-white"
+              aria-valuetext={L(`${completedLessons.size} من ${allFirstAidLessons.length} درسًا، ${courseProgress}%`, `${completedLessons.size} of ${allFirstAidLessons.length} lessons, ${courseProgress}%`)}
+              className="h-3 bg-white/25 [&>div]:bg-white [&>div]:transition-[width] [&>div]:duration-500"
             />
           </div>
         </header>
@@ -459,7 +472,10 @@ const FirstAidAcademy = () => {
                       <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-bold">{learner.rank}</span>
                       <span className="truncate font-medium">{learner.learnerLabel}{learner.isCurrentUser ? ` (${L('أنت', 'you')})` : ''}</span>
                     </span>
-                    <span className="shrink-0 text-sm font-semibold text-primary">{learner.points} {L('نقطة', 'pts')}</span>
+                    <span className="flex shrink-0 flex-col items-end gap-1 text-xs">
+                      <span className="font-semibold text-primary">{learner.points} {L('نقطة', 'pts')}</span>
+                      <span className="inline-flex items-center gap-1 text-orange-600 dark:text-orange-400"><Flame className="h-3 w-3" />{learner.streak} {L('يوم', 'days')}</span>
+                    </span>
                   </li>
                 ))}
               </ol>
@@ -473,7 +489,7 @@ const FirstAidAcademy = () => {
             </p>
           )}
           <p className="mt-3 text-xs text-muted-foreground">
-            {L('تحصل على 10 نقاط عند اجتياز اختبار الدرس. الأسماء في الترتيب مستعارة لحماية الخصوصية.', 'Earn 10 points for each passed lesson quiz. Leaderboard names are pseudonyms to protect privacy.')}
+            {L('تُحتسب نقاط الدروس والأنشطة في الترتيب، وتظهر سلسلة أيام التعلّم لكل متعلم. الأسماء مستعارة لحماية الخصوصية.', 'Lesson and activity points count toward the leaderboard, and each learner’s streak is shown. Names are pseudonyms to protect privacy.')}
           </p>
         </Card>
 
@@ -489,8 +505,19 @@ const FirstAidAcademy = () => {
           </a>
         </div>
 
-        <FirstAidGameLab onComplete={completeGameActivity} />
-        <RescueSimulator onComplete={completeGameActivity} />
+        <FirstAidGameLab
+          onComplete={completeGameActivity}
+          runnerBestScore={progress.runnerBestScore}
+          runnerBestCoins={progress.runnerBestCoins}
+          runnerBestRounds={progress.runnerBestRounds}
+          onSaveRunnerResult={saveRunnerResult}
+        />
+        <RescueSimulator
+          onComplete={completeGameActivity}
+          completedDecisionIds={progress.completedSimulatorDecisionIds}
+          completedSequenceIds={progress.completedSimulatorSequenceIds}
+          onRecordCompletion={recordSimulatorCompletion}
+        />
 
         {activeLesson ? (
           <section id="active-lesson" aria-labelledby="active-lesson-title" className="mb-12 scroll-mt-20">

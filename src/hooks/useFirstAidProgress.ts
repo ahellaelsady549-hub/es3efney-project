@@ -23,6 +23,7 @@ export interface FirstAidLeaderboardEntry {
 
 export type FirstAidProgressSyncStatus = 'checking' | 'synced' | 'local';
 export type FirstAidGameId = 'runner' | 'triage' | 'kit' | 'danger' | 'rhythm' | 'patient' | 'detective' | 'cards' | 'simulator-decision' | 'simulator-sequence';
+export type FirstAidSimulatorMode = 'decision' | 'sequence';
 
 const getCairoDay = () => new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -55,14 +56,21 @@ export const useFirstAidProgress = () => {
     }
 
     const loadProgress = async () => {
-      const [activityResult, completedResult, rankingResult] = await Promise.all([
+      const [activityResult, completedResult, rankingResult, simulatorResult, runnerResult] = await Promise.all([
         supabase.rpc('record_first_aid_activity', { p_lesson_id: null }).single(),
         supabase.from('first_aid_lesson_completions').select('lesson_id').eq('user_id', user.id),
         supabase.rpc('get_first_aid_leaderboard'),
+        supabase.from('first_aid_simulator_progress')
+          .select('lesson_id, decision_completed_at, sequence_completed_at')
+          .eq('user_id', user.id),
+        supabase.from('first_aid_runner_records')
+          .select('best_score, best_coins, best_rounds')
+          .eq('user_id', user.id)
+          .maybeSingle(),
       ]);
       if (!active) return;
 
-      const progressErrors = [activityResult.error, completedResult.error]
+      const progressErrors = [activityResult.error, completedResult.error, simulatorResult.error, runnerResult.error]
         .filter((error) => error !== null);
       if (rankingResult.error) {
         console.error('Could not load the first-aid leaderboard:', rankingResult.error);
@@ -77,6 +85,17 @@ export const useFirstAidProgress = () => {
       const pendingMissionDays = new Set(cachedProgress.pendingMissionDays);
       const pendingGameClaims = new Set(cachedProgress.pendingGameClaims);
       const claimedGameKeys = new Set(cachedProgress.claimedGameKeys);
+      const completedSimulatorDecisionIds = new Set(cachedProgress.completedSimulatorDecisionIds);
+      const completedSimulatorSequenceIds = new Set(cachedProgress.completedSimulatorSequenceIds);
+      for (const row of simulatorResult.data ?? []) {
+        if (row.decision_completed_at) completedSimulatorDecisionIds.add(row.lesson_id);
+        if (row.sequence_completed_at) completedSimulatorSequenceIds.add(row.lesson_id);
+      }
+      const pendingSimulatorCompletions = new Set(cachedProgress.pendingSimulatorCompletions);
+      const pendingRunnerResults = new Set(cachedProgress.pendingRunnerResults);
+      let runnerBestScore = Math.max(cachedProgress.runnerBestScore, runnerResult.data?.best_score ?? 0);
+      let runnerBestCoins = Math.max(cachedProgress.runnerBestCoins, runnerResult.data?.best_coins ?? 0);
+      let runnerBestRounds = Math.max(cachedProgress.runnerBestRounds, runnerResult.data?.best_rounds ?? 0);
 
       if (!activityResult.error) {
         for (const lessonId of pendingLessonIds) {
@@ -126,6 +145,38 @@ export const useFirstAidProgress = () => {
         claimedGameKeys.add(claim);
       }
 
+      for (const claim of pendingSimulatorCompletions) {
+        const [lessonId, mode] = claim.split('|');
+        const { data, error } = await supabase.rpc('record_first_aid_simulator_progress', {
+          p_lesson_id: Number(lessonId),
+          p_mode: mode,
+        }).single();
+        if (error) {
+          progressErrors.push(error);
+          continue;
+        }
+        if (data.decision_completed) completedSimulatorDecisionIds.add(Number(lessonId));
+        if (data.sequence_completed) completedSimulatorSequenceIds.add(Number(lessonId));
+        pendingSimulatorCompletions.delete(claim);
+      }
+
+      for (const result of pendingRunnerResults) {
+        const [score, coins, rounds] = result.split('|').map(Number);
+        const { data, error } = await supabase.rpc('save_first_aid_runner_record', {
+          p_score: score,
+          p_coins: coins,
+          p_rounds: rounds,
+        }).single();
+        if (error) {
+          progressErrors.push(error);
+          continue;
+        }
+        runnerBestScore = Math.max(runnerBestScore, data.best_score);
+        runnerBestCoins = Math.max(runnerBestCoins, data.best_coins);
+        runnerBestRounds = Math.max(runnerBestRounds, data.best_rounds);
+        pendingRunnerResults.delete(result);
+      }
+
       const points = serverPoints === null
         ? cachedProgress.points
         : serverPoints
@@ -142,6 +193,13 @@ export const useFirstAidProgress = () => {
         pendingMissionDays: [...pendingMissionDays],
         pendingGameClaims: [...pendingGameClaims],
         claimedGameKeys: [...claimedGameKeys],
+        runnerBestScore,
+        runnerBestCoins,
+        runnerBestRounds,
+        pendingRunnerResults: [...pendingRunnerResults],
+        completedSimulatorDecisionIds: [...completedSimulatorDecisionIds],
+        completedSimulatorSequenceIds: [...completedSimulatorSequenceIds],
+        pendingSimulatorCompletions: [...pendingSimulatorCompletions],
       };
       setProgress(nextProgress);
       setLeaderboard((rankingResult.data ?? []).map((row) => ({
@@ -304,10 +362,6 @@ export const useFirstAidProgress = () => {
         return updated;
       });
       setSyncStatus('local');
-      toast({
-        title: language === 'ar' ? 'كسبت +5 XP — محفوظة مؤقتًا' : '+5 XP saved temporarily',
-        description: language === 'ar' ? 'ستتم مزامنتها عند عودة الاتصال.' : 'They will sync when the connection returns.',
-      });
       return { claimed: true, error: null, local: true };
     }
 
@@ -325,6 +379,26 @@ export const useFirstAidProgress = () => {
     });
     setSyncStatus('synced');
     if (data.claimed) toast({ title: language === 'ar' ? 'كسبت +5 XP!' : 'You earned +5 XP!' });
+    if (data.claimed) {
+      const { data: ranking, error: rankingError } = await supabase.rpc('get_first_aid_leaderboard');
+      if (rankingError) {
+        console.error('Could not refresh the first-aid leaderboard after a game:', rankingError);
+        toast({
+          title: language === 'ar' ? 'تعذر تحديث الترتيب' : 'Could not refresh leaderboard',
+          description: rankingError.message,
+          variant: 'destructive',
+        });
+      } else {
+        setLeaderboard((ranking ?? []).map((row) => ({
+          rank: Number(row.rank),
+          learnerLabel: row.learner_label,
+          points: row.points,
+          streak: row.streak,
+          completedLessons: Number(row.completed_lessons),
+          isCurrentUser: row.is_current_user,
+        })));
+      }
+    }
     return { claimed: data.claimed, error: null };
   }, [language, progress.claimedGameKeys, storageKey, toast, user]);
 
@@ -363,5 +437,149 @@ export const useFirstAidProgress = () => {
     return { claimed: data.claimed, error: null };
   }, [progress.pendingMissionDays, storageKey, user]);
 
-  return { progress, leaderboard, loading, syncStatus, completeLesson, completeDailyMission, completeGameActivity, setProgress: setProgress as React.Dispatch<React.SetStateAction<FirstAidProgress>> };
+  const recordSimulatorCompletion = useCallback(async (lessonId: number, mode: FirstAidSimulatorMode) => {
+    const claim = `${lessonId}|${mode}`;
+    const alreadyCompleted = mode === 'decision'
+      ? progress.completedSimulatorDecisionIds.includes(lessonId)
+      : progress.completedSimulatorSequenceIds.includes(lessonId);
+    if (!Number.isInteger(lessonId) || lessonId < 1 || alreadyCompleted) return;
+
+    const updateLocal = (previous: FirstAidProgress, pending: boolean): FirstAidProgress => ({
+      ...previous,
+      completedSimulatorDecisionIds: mode === 'decision'
+        ? [...new Set([...previous.completedSimulatorDecisionIds, lessonId])]
+        : previous.completedSimulatorDecisionIds,
+      completedSimulatorSequenceIds: mode === 'sequence'
+        ? [...new Set([...previous.completedSimulatorSequenceIds, lessonId])]
+        : previous.completedSimulatorSequenceIds,
+      pendingSimulatorCompletions: pending
+        ? [...new Set([...previous.pendingSimulatorCompletions, claim])]
+        : previous.pendingSimulatorCompletions.filter((item) => item !== claim),
+    });
+
+    if (!user) {
+      setProgress((previous) => {
+        const updated = updateLocal(previous, false);
+        saveFirstAidProgress(storageKey, updated);
+        return updated;
+      });
+      return;
+    }
+
+    const { data, error } = await supabase.rpc('record_first_aid_simulator_progress', {
+      p_lesson_id: lessonId,
+      p_mode: mode,
+    }).single();
+    if (error) {
+      console.error('Could not save rescue simulator lesson progress:', error);
+      setProgress((previous) => {
+        const updated = updateLocal(previous, true);
+        saveFirstAidProgress(storageKey, updated);
+        return updated;
+      });
+      setSyncStatus('local');
+      toast({
+        title: language === 'ar' ? 'حُفظ تقدم المحاكي على هذا الجهاز' : 'Simulator progress saved on this device',
+        description: language === 'ar' ? 'ستتم مزامنته عند عودة الاتصال.' : 'It will sync when the connection returns.',
+      });
+      return;
+    }
+
+    setProgress((previous) => {
+      let updated = updateLocal(previous, false);
+      if (data.decision_completed && !updated.completedSimulatorDecisionIds.includes(lessonId)) {
+        updated = { ...updated, completedSimulatorDecisionIds: [...updated.completedSimulatorDecisionIds, lessonId] };
+      }
+      if (data.sequence_completed && !updated.completedSimulatorSequenceIds.includes(lessonId)) {
+        updated = { ...updated, completedSimulatorSequenceIds: [...updated.completedSimulatorSequenceIds, lessonId] };
+      }
+      saveFirstAidProgress(storageKey, updated);
+      return updated;
+    });
+    setSyncStatus('synced');
+  }, [
+    language,
+    progress.completedSimulatorDecisionIds,
+    progress.completedSimulatorSequenceIds,
+    storageKey,
+    toast,
+    user,
+  ]);
+
+  const saveRunnerResult = useCallback(async (score: number, coins: number, rounds: number) => {
+    if (!Number.isInteger(score) || !Number.isInteger(coins) || !Number.isInteger(rounds)
+      || score < 0 || score > 50 || coins < 0 || coins > 100 || rounds < 1 || rounds > 5) {
+      toast({
+        title: language === 'ar' ? 'تعذر حفظ نتيجة العداء' : 'Could not save runner result',
+        description: language === 'ar' ? 'النتيجة غير صالحة.' : 'The result is invalid.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    const result = `${score}|${coins}|${rounds}`;
+    const updateLocal = (previous: FirstAidProgress, pending: boolean): FirstAidProgress => ({
+      ...previous,
+      runnerBestScore: Math.max(previous.runnerBestScore, score),
+      runnerBestCoins: Math.max(previous.runnerBestCoins, coins),
+      runnerBestRounds: Math.max(previous.runnerBestRounds, rounds),
+      pendingRunnerResults: pending
+        ? [...new Set([...previous.pendingRunnerResults, result])]
+        : previous.pendingRunnerResults.filter((item) => item !== result),
+    });
+
+    if (!user) {
+      setProgress((previous) => {
+        const updated = updateLocal(previous, false);
+        saveFirstAidProgress(storageKey, updated);
+        return updated;
+      });
+      return;
+    }
+
+    const { data, error } = await supabase.rpc('save_first_aid_runner_record', {
+      p_score: score,
+      p_coins: coins,
+      p_rounds: rounds,
+    }).single();
+    if (error) {
+      console.error('Could not save first-aid runner record:', error);
+      setProgress((previous) => {
+        const updated = updateLocal(previous, true);
+        saveFirstAidProgress(storageKey, updated);
+        return updated;
+      });
+      setSyncStatus('local');
+      toast({
+        title: language === 'ar' ? 'حُفظ الرقم القياسي على هذا الجهاز' : 'Personal best saved on this device',
+        description: language === 'ar' ? 'ستتم مزامنته عند عودة الاتصال.' : 'It will sync when the connection returns.',
+      });
+      return;
+    }
+
+    setProgress((previous) => {
+      const updated = {
+        ...updateLocal(previous, false),
+        runnerBestScore: Math.max(previous.runnerBestScore, data.best_score),
+        runnerBestCoins: Math.max(previous.runnerBestCoins, data.best_coins),
+        runnerBestRounds: Math.max(previous.runnerBestRounds, data.best_rounds),
+      };
+      saveFirstAidProgress(storageKey, updated);
+      return updated;
+    });
+    setSyncStatus('synced');
+  }, [language, storageKey, toast, user]);
+
+  return {
+    progress,
+    leaderboard,
+    loading,
+    syncStatus,
+    completeLesson,
+    completeDailyMission,
+    completeGameActivity,
+    recordSimulatorCompletion,
+    saveRunnerResult,
+    setProgress: setProgress as React.Dispatch<React.SetStateAction<FirstAidProgress>>,
+  };
 };

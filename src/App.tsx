@@ -31,6 +31,7 @@ const ArticleDetail = lazy(() => import("./pages/ArticleDetail"));
 import { BackToTop } from '@/components/BackToTop';
 import { SiteGuideBot } from '@/components/SiteGuideBot';
 import { TermsGate } from "@/components/TermsGate";
+import { AccountRestrictionGate } from "@/components/AccountRestrictionGate";
 import { ConnectionNotice } from "@/components/ConnectionNotice";
 const NotFound = lazy(() => import("./pages/NotFound"));
 const AskMePage = lazy(() => import("./pages/AskMePage"));
@@ -38,6 +39,8 @@ const FirstAidAcademy = lazy(() => import("./pages/FirstAidAcademy"));
 const HowToUsePage = lazy(() => import("./pages/HowToUsePage"));
 const NotificationsPage = lazy(() => import("./pages/Notifications"));
 const LearnPage = lazy(() => import("./pages/LearnPage"));
+const ReportPage = lazy(() => import("./pages/ReportPage"));
+const SupportPage = lazy(() => import("./pages/SupportPage"));
 
 const queryClient = new QueryClient();
 
@@ -61,6 +64,8 @@ const AnimatedRoutes = () => {
         <Route path="/dashboard" element={<Dashboard />} />
         <Route path="/notifications" element={<NotificationsPage />} />
         <Route path="/admin" element={<AdminPage />} />
+        <Route path="/report" element={<ReportPage />} />
+        <Route path="/support" element={<SupportPage />} />
         <Route path="/doctor-application" element={<DoctorApplication />} />
         <Route path="/find-doctor" element={<FindDoctor />} />
         <Route path="/chat/:id" element={<Chat />} />
@@ -93,14 +98,16 @@ const App = () => (
         <BrowserRouter>
           <AuthProvider>
             <TooltipProvider>
-              <Toaster />
-              <Sonner />
-              <ConnectionNotice />
-              <TermsGate />
-              <ReminderScheduler />
-              <AnimatedRoutes />
-              <BackToTop />
-              <SiteGuideBot />
+              <AccountRestrictionGate>
+                <Toaster />
+                <Sonner />
+                <ConnectionNotice />
+                <TermsGate />
+                <ReminderScheduler />
+                <AnimatedRoutes />
+                <BackToTop />
+                <SiteGuideBot />
+              </AccountRestrictionGate>
             </TooltipProvider>
           </AuthProvider>
         </BrowserRouter>

@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { Header } from '@/components/Header';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Textarea } from '@/components/ui/textarea';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Loader2, Check, X, FileText, Link as LinkIcon } from 'lucide-react';
+import { Loader2, Check, X, FileText, Link as LinkIcon, Flag, Image as ImageIcon, Clock } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -14,6 +14,10 @@ import { toast } from 'sonner';
 import { ChatBansAdmin } from '@/components/chat/ChatBansAdmin';
 import { medicalSpecialties } from '@/data/specialties';
 import { AIResponse } from '@/components/AIResponse';
+import { AdminAccounts } from '@/components/admin/AdminAccounts';
+import { AdminChatOversight } from '@/components/admin/AdminChatOversight';
+import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
 type Doc = {
   id: string; doctor_id: string; user_id: string; full_name: string | null; email: string | null; specialty: string; bio: string | null;
@@ -52,21 +56,100 @@ type IdentityApplication = {
   };
 };
 
+type UserReport = {
+  id: string;
+  reporter_id: string | null;
+  target_type: string;
+  target_user_id: string | null;
+  target_doctor_id: string | null;
+  reason: string;
+  image_path: string | null;
+  status: string;
+  admin_notes: string | null;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  created_at: string;
+  updated_at: string;
+  reporter_name: string | null;
+  target_name: string | null;
+  target_specialty: string | null;
+  target_workplace: string | null;
+};
+
+type RegisteredAccount = {
+  user_id: string;
+  full_name: string | null;
+  email: string | null;
+  created_at: string;
+  last_sign_in_at: string | null;
+  roles: string[];
+};
+
+type AccountRestriction = {
+  id: string;
+  user_id: string;
+  ends_at: string;
+  reason: string;
+};
+
+const adminTabs = new Set(['new', 'done', 'identity', 'reports', 'bans', 'accounts', 'chats', 'sessions', 'support']);
+
 const AdminPage = () => {
   const { user, loading } = useAuth();
   const { L } = useLanguage();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
   const [docs, setDocs] = useState<Doc[]>([]);
   const [identityApplications, setIdentityApplications] = useState<IdentityApplication[]>([]);
+  const [reports, setReports] = useState<UserReport[]>([]);
+  const [accounts, setAccounts] = useState<RegisteredAccount[]>([]);
+  const [accountRestrictions, setAccountRestrictions] = useState<AccountRestriction[]>([]);
+  const [reportSearch, setReportSearch] = useState('');
+  const [reportStatusFilter, setReportStatusFilter] = useState('all');
+  const [visibleReportCount, setVisibleReportCount] = useState(12);
+  const [activeTab, setActiveTab] = useState(() => {
+    const requestedTab = new URLSearchParams(window.location.search).get('tab');
+    return requestedTab && adminTabs.has(requestedTab) ? requestedTab : 'new';
+  });
   const [reasons, setReasons] = useState<Record<string, string>>({});
+  const [reportNotes, setReportNotes] = useState<Record<string, string>>({});
+  const [updatingReportId, setUpdatingReportId] = useState<string | null>(null);
   const doctorRpcErrorShown = useRef(false);
   const identityQueryErrorShown = useRef(false);
+  const reportsQueryErrorShown = useRef(false);
+  const reportDetailsErrorShown = useRef(false);
+  const accountsQueryErrorShown = useRef(false);
+  const restrictionsQueryErrorShown = useRef(false);
 
   const load = useCallback(async () => {
-    const [doctorResult, identityResult] = await Promise.all([
+    const [doctorResult, identityResult, reportsResult, accountsResult, restrictionsResult] = await Promise.all([
       supabase.from('doctor_verification_requests').select('*').order('created_at', { ascending: false }),
       supabase.from('identity_applications').select('*').order('created_at', { ascending: false }),
+      supabase.from('user_reports').select('*').order('created_at', { ascending: false }),
+      supabase.rpc('get_registered_users'),
+      supabase.from('account_suspensions').select('id,user_id,ends_at,reason').order('ends_at', { ascending: false }),
     ]);
+    if (accountsResult.error) {
+      console.error('Could not load registered accounts:', accountsResult.error);
+      if (!accountsQueryErrorShown.current) {
+        accountsQueryErrorShown.current = true;
+        toast.error(accountsResult.error.message);
+      }
+    } else {
+      accountsQueryErrorShown.current = false;
+      setAccounts((accountsResult.data ?? []) as RegisteredAccount[]);
+    }
+    if (restrictionsResult.error) {
+      console.error('Could not load account restrictions:', restrictionsResult.error);
+      if (!restrictionsQueryErrorShown.current) {
+        restrictionsQueryErrorShown.current = true;
+        toast.error(L('تعذّر تحميل قيود الحسابات. تأكد من تطبيق ترحيل إدارة المنصة.', 'Could not load account restrictions. Apply the platform administration migration.'));
+      }
+    } else {
+      restrictionsQueryErrorShown.current = false;
+      setAccountRestrictions((restrictionsResult.data ?? []) as AccountRestriction[]);
+    }
     const { data, error } = doctorResult;
     if (error) {
       console.error('Could not load doctor verification requests:', error);
@@ -121,6 +204,56 @@ const AdminPage = () => {
     } else {
       setIdentityApplications(applications);
     }
+
+    if (reportsResult.error) {
+      console.error('Could not load user reports:', reportsResult.error);
+      if (!reportsQueryErrorShown.current) {
+        reportsQueryErrorShown.current = true;
+        const missingTable = reportsResult.error.code === 'PGRST205' || /user_reports/i.test(reportsResult.error.message);
+        toast.error(missingTable
+          ? L('قائمة البلاغات غير متاحة. شغّل ترحيل 20261201200000_user_reports_and_public_doctor_profiles.sql.', 'Reports are unavailable. Run the 20261201200000_user_reports_and_public_doctor_profiles.sql migration.')
+          : reportsResult.error.message);
+      }
+      setReports([]);
+    } else {
+      reportsQueryErrorShown.current = false;
+      const reportRows = reportsResult.data ?? [];
+      const targetDoctorIds = [...new Set(reportRows.flatMap((report) => report.target_doctor_id ? [report.target_doctor_id] : []))];
+      const reportDoctorsResult = targetDoctorIds.length
+        ? await supabase.from('doctors').select('id, user_id, specialty, workplace_name').in('id', targetDoctorIds)
+        : { data: [], error: null };
+      if (reportDoctorsResult.error) console.error('Could not load report doctor details:', reportDoctorsResult.error);
+      const reportDoctorById = new Map((reportDoctorsResult.data ?? []).map((doctor) => [doctor.id, doctor] as const));
+      const reportProfileIds = [...new Set([
+        ...reportRows.map((report) => report.reporter_id),
+        ...reportRows.flatMap((report) => report.target_user_id ? [report.target_user_id] : []),
+        ...(reportDoctorsResult.data ?? []).map((doctor) => doctor.user_id),
+      ])];
+      const reportProfilesResult = reportProfileIds.length
+        ? await supabase.from('profiles').select('user_id, full_name').in('user_id', reportProfileIds)
+        : { data: [], error: null };
+      if (reportDoctorsResult.error || reportProfilesResult.error) {
+        console.error('Could not load report target details:', reportDoctorsResult.error || reportProfilesResult.error);
+        if (!reportDetailsErrorShown.current) {
+          reportDetailsErrorShown.current = true;
+          toast.error(L('تعذّر تحميل بعض بيانات أصحاب البلاغات أو أهدافها', 'Could not load some report account details'));
+        }
+      } else {
+        reportDetailsErrorShown.current = false;
+      }
+      const reportProfileByUserId = new Map((reportProfilesResult.data ?? []).map((profile) => [profile.user_id, profile.full_name] as const));
+      setReports(reportRows.map((report) => {
+        const targetDoctor = report.target_doctor_id ? reportDoctorById.get(report.target_doctor_id) : undefined;
+        const targetUserId = report.target_user_id ?? targetDoctor?.user_id;
+        return {
+          ...report,
+          reporter_name: reportProfileByUserId.get(report.reporter_id) ?? null,
+          target_name: targetUserId ? reportProfileByUserId.get(targetUserId) ?? null : null,
+          target_specialty: targetDoctor?.specialty ?? null,
+          target_workplace: targetDoctor?.workplace_name ?? null,
+        };
+      }));
+    }
     return true;
   }, [L]);
 
@@ -153,6 +286,19 @@ const AdminPage = () => {
     };
   }, [user, load]);
 
+  useEffect(() => {
+    const requestedTab = searchParams.get('tab');
+    if (requestedTab && adminTabs.has(requestedTab)) setActiveTab(requestedTab);
+  }, [searchParams]);
+
+  const changeAdminTab = (value: string) => {
+    setActiveTab(value);
+    const nextParams = new URLSearchParams(searchParams);
+    if (value === 'new') nextParams.delete('tab');
+    else nextParams.set('tab', value);
+    setSearchParams(nextParams, { replace: true });
+  };
+
   const openCv = async (cv: string) => {
     if (/^https?:\/\//i.test(cv)) {
       window.open(cv, '_blank', 'noopener,noreferrer');
@@ -175,6 +321,39 @@ const AdminPage = () => {
       return;
     }
     window.open(data.signedUrl, '_blank', 'noopener,noreferrer');
+  };
+
+  const openReportImage = async (path: string) => {
+    const { data, error } = await supabase.storage.from('user-reports').createSignedUrl(path, 300);
+    if (error || !data) {
+      toast.error(error?.message || L('تعذر فتح الصورة المرفقة', 'Could not open the attached image'));
+      return;
+    }
+    window.open(data.signedUrl, '_blank', 'noopener,noreferrer');
+  };
+
+  const reviewReport = async (report: UserReport, status: 'reviewing' | 'resolved' | 'dismissed') => {
+    const notes = (reportNotes[report.id] ?? report.admin_notes ?? '').trim();
+    if (notes.length > 5000) return toast.error(L('ملاحظات الإدارة لا تتجاوز 5000 حرفًا', 'Administrator notes are limited to 5000 characters'));
+    setUpdatingReportId(report.id);
+    try {
+      const { error } = await supabase.rpc('review_user_report', {
+        p_report_id: report.id,
+        p_status: status,
+        p_admin_notes: notes || null,
+      });
+      if (error) {
+        toast.error(`${L('تعذّر تحديث البلاغ', 'Could not update the report')}: ${error.message}`);
+        return;
+      }
+      toast.success(L('تم تحديث البلاغ', 'Report updated'));
+      await load();
+    } catch (error) {
+      console.error('Could not update user report:', error);
+      toast.error(error instanceof Error ? error.message : L('تعذّر تحديث البلاغ', 'Could not update the report'));
+    } finally {
+      setUpdatingReportId(null);
+    }
   };
 
   const openExternalUrl = (url: string) => {
@@ -217,6 +396,19 @@ const AdminPage = () => {
   const answered = docs.filter((d) => d.status === 'approved' || d.status === 'rejected');
   const pendingIdentity = identityApplications.filter((application) => application.status === 'pending');
   const answeredIdentity = identityApplications.filter((application) => application.status !== 'pending');
+  const pendingReports = reports.filter((report) => report.status === 'pending');
+  const filteredReports = reports.filter((report) => {
+    const searchTerm = reportSearch.trim().toLocaleLowerCase();
+    const matchesStatus = reportStatusFilter === 'all'
+      || (reportStatusFilter === 'open' && ['pending', 'reviewing'].includes(report.status))
+      || (reportStatusFilter === 'closed' && ['resolved', 'dismissed'].includes(report.status));
+    const matchesSearch = !searchTerm
+      || `${report.reporter_name ?? ''} ${report.target_name ?? ''} ${report.reason} ${report.target_specialty ?? ''} ${report.target_workplace ?? ''}`
+        .toLocaleLowerCase()
+        .includes(searchTerm);
+    return matchesStatus && matchesSearch;
+  });
+  const visibleReports = filteredReports.slice(0, visibleReportCount);
 
   const renderIdentityCard = (application: IdentityApplication, actions: boolean) => (
     <Card key={application.id}>
@@ -318,20 +510,113 @@ const AdminPage = () => {
     </Card>
   );
 
+  const renderReportCard = (report: UserReport) => {
+    const statusLabel = report.status === 'pending'
+      ? L('جديد', 'New')
+      : report.status === 'reviewing'
+        ? L('قيد المراجعة', 'Under review')
+        : report.status === 'resolved'
+          ? L('تمت المعالجة', 'Resolved')
+          : L('مغلق', 'Dismissed');
+    const statusVariant = report.status === 'resolved' ? 'default' : report.status === 'dismissed' ? 'destructive' : 'secondary';
+    const targetLabel = report.target_type === 'doctor' ? L('طبيب', 'Doctor') : L('مستخدم', 'User');
+    const notes = reportNotes[report.id] ?? report.admin_notes ?? '';
+    const reportImagePath = report.image_path;
+
+    return (
+      <Card key={report.id}>
+        <CardHeader className="pb-2">
+          <CardTitle className="flex flex-wrap items-center gap-2 text-lg">
+            <Flag className="h-4 w-4 text-primary" />
+            {L('بلاغ عن', 'Report about')} {targetLabel}: {report.target_name || report.target_doctor_id || report.target_user_id}
+            <Badge variant={statusVariant}>{statusLabel}</Badge>
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3 text-sm">
+          <p>
+            <b>{L('مقدّم البلاغ', 'Reported by')}:</b> {report.reporter_name || report.reporter_id || L('تمت إزالة الهوية', 'Anonymized')}
+          </p>
+          {report.target_type === 'doctor' && (
+            <div className="flex flex-wrap gap-2">
+              {report.target_specialty && <Badge variant="outline">{medicalSpecialties.find((specialty) => specialty.value === report.target_specialty)?.[L('labelAr', 'labelEn') as 'labelAr' | 'labelEn'] || report.target_specialty}</Badge>}
+              {report.target_workplace && <span className="text-muted-foreground">{report.target_workplace}</span>}
+            </div>
+          )}
+          <p className="text-muted-foreground">
+            {L('تاريخ الإرسال', 'Submitted')}: {new Date(report.created_at).toLocaleString(L('ar-EG', 'en-US'))}
+          </p>
+          <div className="rounded-md bg-muted p-3">
+            <p className="mb-1 font-semibold">{L('تفاصيل الشكوى', 'Report details')}</p>
+            <p className="whitespace-pre-wrap leading-6">{report.reason}</p>
+          </div>
+          {reportImagePath && (
+            <Button size="sm" variant="outline" onClick={() => void openReportImage(reportImagePath)}>
+              <ImageIcon className="me-2 h-4 w-4" />
+              {L('عرض الصورة المرفقة', 'View attachment')}
+            </Button>
+          )}
+          <Textarea
+            value={notes}
+            maxLength={5000}
+            rows={3}
+            placeholder={L('ملاحظات الإدارة (اختياري)', 'Administrator notes (optional)')}
+            onChange={(event) => setReportNotes((current) => ({ ...current, [report.id]: event.target.value }))}
+          />
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="outline" disabled={updatingReportId === report.id} onClick={() => void reviewReport(report, 'reviewing')}>
+              {updatingReportId === report.id ? <Loader2 className="me-2 h-4 w-4 animate-spin" /> : <Clock className="me-2 h-4 w-4" />}
+              {L('قيد المراجعة', 'Mark reviewing')}
+            </Button>
+            <Button size="sm" disabled={updatingReportId === report.id} onClick={() => void reviewReport(report, 'resolved')}>
+              <Check className="me-2 h-4 w-4" />
+              {L('تمت المعالجة', 'Resolve')}
+            </Button>
+            <Button size="sm" variant="destructive" disabled={updatingReportId === report.id} onClick={() => void reviewReport(report, 'dismissed')}>
+              <X className="me-2 h-4 w-4" />
+              {L('إغلاق البلاغ', 'Dismiss report')}
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+    );
+  };
+
   return (
     <div className="min-h-screen bg-background">
       <Header />
       <main className="container mx-auto px-4 py-24 max-w-4xl space-y-4">
         <h1 className="text-2xl font-bold">{L('لوحة الأدمن', 'Admin panel')}</h1>
         {isAdmin === null ? <Loader2 className="h-6 w-6 animate-spin mx-auto" /> : (
-          <Tabs defaultValue="new">
-            <TabsList className="grid h-auto w-full grid-cols-2 gap-1 sm:grid-cols-4">
+          <Tabs value={activeTab} onValueChange={changeAdminTab}>
+            <TabsList className="flex h-auto w-full flex-wrap justify-start gap-1">
               <TabsTrigger value="new">{L('توثيق طبيب جديد', 'New doctor reviews')} ({pending.length})</TabsTrigger>
               <TabsTrigger value="done">{L('توثيق طبيب تم الرد عليه', 'Answered doctor reviews')} ({answered.length})</TabsTrigger>
               <TabsTrigger value="identity">{L('طلبات توثيق الهوية', 'Identity requests')} ({pendingIdentity.length})</TabsTrigger>
+              <TabsTrigger value="reports">{L('البلاغات', 'Reports')} ({pendingReports.length})</TabsTrigger>
               <TabsTrigger value="bans">{L('الحظر', 'Bans')}</TabsTrigger>
+              <TabsTrigger value="accounts">{L('الحسابات', 'Accounts')} ({accounts.length})</TabsTrigger>
+              <TabsTrigger value="chats">{L('المحادثات', 'Chats')}</TabsTrigger>
+              <TabsTrigger value="sessions">{L('الجلسات', 'Sessions')}</TabsTrigger>
+              <TabsTrigger value="support">{L('الدعم', 'Support')}</TabsTrigger>
             </TabsList>
             <TabsContent value="bans"><ChatBansAdmin /></TabsContent>
+            <TabsContent value="accounts" className="space-y-4">
+              <AdminAccounts accounts={accounts} restrictions={accountRestrictions} refresh={load} />
+            </TabsContent>
+            <TabsContent value="chats" className="space-y-4">
+              <AdminChatOversight mode="conversations" />
+            </TabsContent>
+            <TabsContent value="sessions" className="space-y-4">
+              <AdminChatOversight mode="sessions" bookingId={searchParams.get('booking')} />
+            </TabsContent>
+            <TabsContent value="support" className="space-y-4">
+              <Card>
+                <CardContent className="flex flex-wrap items-center justify-between gap-3 p-5">
+                  <p className="text-sm text-muted-foreground">{L('تواصل مع المستخدمين في مساحة دعم منفصلة عن المحادثات الطبية.', 'Contact users in a support space separate from medical conversations.')}</p>
+                  <Button onClick={() => navigate('/support')}>{L('فتح صندوق الدعم', 'Open support inbox')}</Button>
+                </CardContent>
+              </Card>
+            </TabsContent>
             <TabsContent value="identity" className="space-y-4">
               <Tabs defaultValue="user-pending" className="space-y-4">
                 <TabsList className="grid h-auto w-full grid-cols-2 gap-1 sm:grid-cols-4">
@@ -349,6 +634,37 @@ const AdminPage = () => {
                   </TabsContent>;
                 })}
               </Tabs>
+            </TabsContent>
+            <TabsContent value="reports" className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_13rem]">
+                <div className="relative">
+                  <Flag className="absolute start-3 top-3 h-4 w-4 text-muted-foreground" />
+                  <Input
+                    className="ps-9"
+                    value={reportSearch}
+                    onChange={(event) => { setReportSearch(event.target.value); setVisibleReportCount(12); }}
+                    placeholder={L('ابحث في البلاغات بالاسم أو التفاصيل', 'Search reports by name or details')}
+                    aria-label={L('بحث في البلاغات', 'Search reports')}
+                  />
+                </div>
+                <Select value={reportStatusFilter} onValueChange={(value) => { setReportStatusFilter(value); setVisibleReportCount(12); }}>
+                  <SelectTrigger aria-label={L('تصفية البلاغات', 'Filter reports')}><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">{L('كل البلاغات', 'All reports')}</SelectItem>
+                    <SelectItem value="open">{L('مفتوحة', 'Open')}</SelectItem>
+                    <SelectItem value="closed">{L('مغلقة', 'Closed')}</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <p className="text-sm text-muted-foreground">{L('عدد البلاغات', 'Reports')}: {filteredReports.length}</p>
+              {visibleReports.length === 0
+                ? <p className="text-muted-foreground">{L('لا توجد بلاغات مطابقة.', 'No matching reports.')}</p>
+                : visibleReports.map(renderReportCard)}
+              {visibleReportCount < filteredReports.length && (
+                <div className="text-center">
+                  <Button variant="outline" onClick={() => setVisibleReportCount((count) => count + 12)}>{L('إظهار المزيد', 'Show more')}</Button>
+                </div>
+              )}
             </TabsContent>
             <TabsContent value="new" className="space-y-4">
               {pending.length === 0 ? <p className="text-muted-foreground">{L('لا توجد طلبات', 'No requests')}</p> : pending.map((d) => renderCard(d, true))}

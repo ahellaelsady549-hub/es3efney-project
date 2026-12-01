@@ -204,7 +204,19 @@ const RunnerCoin = ({ lane }: { lane: number }) => (
   </svg>
 );
 
-export function FirstAidRunnerGame({ onComplete }: { onComplete: (gameId: FirstAidGameId) => Promise<unknown> }) {
+export function FirstAidRunnerGame({
+  onComplete,
+  bestScore,
+  bestCoins,
+  bestRounds,
+  onSaveResult,
+}: {
+  onComplete: (gameId: FirstAidGameId) => Promise<unknown>;
+  bestScore: number;
+  bestCoins: number;
+  bestRounds: number;
+  onSaveResult: (score: number, coins: number, rounds: number) => Promise<void>;
+}) {
   const { L } = useLanguage();
   const [phase, setPhase] = useState<'ready' | 'running' | 'feedback' | 'won' | 'lost'>('ready');
   const [round, setRound] = useState(0);
@@ -215,16 +227,20 @@ export function FirstAidRunnerGame({ onComplete }: { onComplete: (gameId: FirstA
   const [coinWave, setCoinWave] = useState(0);
   const [lane, setLane] = useState(0);
   const [coinLane, setCoinLane] = useState(0);
-  const [seconds, setSeconds] = useState(7);
+  const [seconds, setSeconds] = useState(5);
   const [result, setResult] = useState<'correct' | 'wrong' | 'timeout' | null>(null);
   const answerLocked = useRef(false);
   const rewardClaimed = useRef(false);
+  const resultSaved = useRef(false);
+  const questionDeadline = useRef(0);
+  const autoAdvanceTimer = useRef<number | null>(null);
+  const advanceRun = useRef<() => void>(() => undefined);
   const laneRef = useRef(0);
+  const swipeStartX = useRef<number | null>(null);
   const question = QUESTIONS[round];
 
   useEffect(() => {
     if (phase !== 'running') return;
-    const deadline = Date.now() + 7000;
     const pendingCoinPickups = new Set<number>();
     const spawnCoin = () => {
       const incomingLane = Math.floor(Math.random() * 3) - 1;
@@ -238,20 +254,40 @@ export function FirstAidRunnerGame({ onComplete }: { onComplete: (gameId: FirstA
     };
     spawnCoin();
     const coinPickupTimer = window.setInterval(spawnCoin, 1450);
+    return () => {
+      window.clearInterval(coinPickupTimer);
+      pendingCoinPickups.forEach((timeout) => window.clearTimeout(timeout));
+    };
+  }, [phase, round]);
+
+  useEffect(() => {
+    if (phase !== 'running' && phase !== 'feedback') return;
     const timer = window.setInterval(() => {
-      const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      const remaining = Math.max(0, Math.ceil((questionDeadline.current - Date.now()) / 1000));
       setSeconds(remaining);
-      if (remaining === 0 && !answerLocked.current) {
+      if (remaining > 0) return;
+
+      if (phase === 'running' && !answerLocked.current) {
         answerLocked.current = true;
         setResult('timeout');
         setLives((current) => Math.max(0, current - 1));
         setPhase('feedback');
+        return;
+      }
+
+      if (phase === 'feedback' && autoAdvanceTimer.current === null) {
+        autoAdvanceTimer.current = window.setTimeout(() => {
+          autoAdvanceTimer.current = null;
+          advanceRun.current();
+        }, 700);
       }
     }, 100);
     return () => {
       window.clearInterval(timer);
-      window.clearInterval(coinPickupTimer);
-      pendingCoinPickups.forEach((timeout) => window.clearTimeout(timeout));
+      if (autoAdvanceTimer.current !== null) {
+        window.clearTimeout(autoAdvanceTimer.current);
+        autoAdvanceTimer.current = null;
+      }
     };
   }, [phase, round]);
 
@@ -279,6 +315,7 @@ export function FirstAidRunnerGame({ onComplete }: { onComplete: (gameId: FirstA
   const startRun = () => {
     answerLocked.current = false;
     rewardClaimed.current = false;
+    resultSaved.current = false;
     setRound(0);
     setChoices(shuffleChoices(QUESTIONS[0].choices));
     setLives(3);
@@ -286,7 +323,8 @@ export function FirstAidRunnerGame({ onComplete }: { onComplete: (gameId: FirstA
     setRunCoins(0);
     laneRef.current = 0;
     setLane(0);
-    setSeconds(7);
+    setSeconds(5);
+    questionDeadline.current = Date.now() + 5000;
     setResult(null);
     setPhase('running');
   };
@@ -310,10 +348,18 @@ export function FirstAidRunnerGame({ onComplete }: { onComplete: (gameId: FirstA
 
   const continueRun = () => {
     if (lives <= 0) {
+      if (!resultSaved.current) {
+        resultSaved.current = true;
+        void onSaveResult(score, runCoins, round + 1);
+      }
       setPhase('lost');
       return;
     }
     if (round + 1 >= QUESTIONS.length) {
+      if (!resultSaved.current) {
+        resultSaved.current = true;
+        void onSaveResult(score, runCoins, QUESTIONS.length);
+      }
       setPhase('won');
       return;
     }
@@ -321,10 +367,12 @@ export function FirstAidRunnerGame({ onComplete }: { onComplete: (gameId: FirstA
     answerLocked.current = false;
     setRound(nextRound);
     setChoices(shuffleChoices(QUESTIONS[nextRound].choices));
-    setSeconds(7);
+    setSeconds(5);
+    questionDeadline.current = Date.now() + 5000;
     setResult(null);
     setPhase('running');
   };
+  advanceRun.current = continueRun;
 
   const ar = (textAr: string, textEn: string) => L(textAr, textEn);
   const isJumping = phase === 'feedback' && result === 'correct';
@@ -338,7 +386,19 @@ export function FirstAidRunnerGame({ onComplete }: { onComplete: (gameId: FirstA
         <div className="rounded-xl border bg-background/80 p-2"><span className="block text-xs text-muted-foreground">{ar('الحياة', 'Lives')}</span><span className="flex justify-center gap-1" aria-label={ar(`${lives} حيوات`, `${lives} lives`)}>{[0, 1, 2].map((heart) => <Heart key={heart} className={`h-5 w-5 ${heart < lives ? 'fill-rose-500 text-rose-500' : 'text-muted-foreground/40'}`} />)}</span></div>
       </div>
 
-      <div className={`runner-world relative overflow-hidden rounded-2xl border border-sky-300/40 bg-gradient-to-b from-sky-400/35 via-sky-200/15 to-amber-500/15 ${phase === 'running' ? 'runner-world-running' : ''} ${isJumping ? 'runner-track-jump' : ''} ${phase === 'feedback' && result !== 'correct' ? 'runner-world-crash' : ''}`}>
+      <div
+        className={`runner-world touch-pan-y relative overflow-hidden rounded-2xl border border-sky-300/40 bg-gradient-to-b from-sky-400/35 via-sky-200/15 to-amber-500/15 ${phase === 'running' ? 'runner-world-running' : ''} ${isJumping ? 'runner-track-jump' : ''} ${phase === 'feedback' && result !== 'correct' ? 'runner-world-crash' : ''}`}
+        onPointerDown={(event) => {
+          if (phase === 'running' && event.pointerType === 'touch') swipeStartX.current = event.clientX;
+        }}
+        onPointerUp={(event) => {
+          if (swipeStartX.current === null) return;
+          const delta = event.clientX - swipeStartX.current;
+          swipeStartX.current = null;
+          if (Math.abs(delta) >= 36) moveToLane(laneRef.current + (delta < 0 ? -1 : 1));
+        }}
+        onPointerCancel={() => { swipeStartX.current = null; }}
+      >
         <div className="runner-sun absolute end-[16%] top-4 h-12 w-12 rounded-full bg-amber-200/70 blur-[1px]" aria-hidden="true" />
         <div className="runner-mountains absolute inset-x-0 top-10 h-20" aria-hidden="true" />
         <div className="runner-city-sides absolute inset-0" aria-hidden="true"><HospitalBuilding side="left" /><HospitalBuilding side="right" /></div>
@@ -349,14 +409,14 @@ export function FirstAidRunnerGame({ onComplete }: { onComplete: (gameId: FirstA
           <div className="runner-road-dashes" />
         </div>
         <div className="runner-world-label absolute start-3 top-3 rounded-full border border-white/30 bg-slate-950/45 px-3 py-1 text-[11px] font-bold text-white backdrop-blur-sm">{ar('عالم الإنقاذ · المرحلة ', 'Rescue world · Stage ')}{round + 1}</div>
-        {phase === 'running' && (
+        {(phase === 'running' || phase === 'feedback') && (
           <div className="runner-question-board" aria-live="polite">
             <div className="mb-2 flex items-center gap-2">
               <Timer className={`h-4 w-4 shrink-0 ${seconds <= 2 ? 'text-rose-600' : 'text-sky-700'}`} />
               <p className="min-w-0 flex-1 text-sm font-black leading-5 text-slate-900">{ar(question.promptAr, question.promptEn)}</p>
               <b className={`min-w-8 text-center text-xl tabular-nums ${seconds <= 2 ? 'text-rose-600' : 'text-slate-800'}`}>{seconds}</b>
             </div>
-            <Progress value={(seconds / 7) * 100} className="mb-2 h-1.5" aria-label={ar('الوقت المتبقي للسؤال', 'Question time remaining')} />
+            <Progress value={(seconds / 5) * 100} className="mb-2 h-1.5" aria-label={ar('الوقت المتبقي للسؤال', 'Question time remaining')} />
             <div className="grid grid-cols-3 gap-1.5">
               {choices.map((choice, index) => (
                 <Button key={`${round}-${index}`} type="button" variant="outline" disabled={phase !== 'running'} onClick={() => answer(choice)} className="runner-answer-choice h-auto min-h-14 justify-start whitespace-normal p-2 text-start">
@@ -376,11 +436,11 @@ export function FirstAidRunnerGame({ onComplete }: { onComplete: (gameId: FirstA
         <div key={`obstacle-${round}`} className={`runner-obstacle ${phase === 'running' ? 'runner-obstacle-moving' : ''} ${isJumping ? 'runner-obstacle-cleared' : ''} ${phase === 'feedback' && result !== 'correct' ? 'runner-obstacle-hit' : ''}`} aria-hidden="true"><ObstacleModel kind={question.obstacle} /></div>
         {phase === 'feedback' && result !== 'correct' && <div className="runner-crash-flash absolute inset-0 z-20" aria-hidden="true" />}
         <div className="runner-world-label runner-world-label-bottom absolute bottom-2 start-3 z-20 rounded-md bg-slate-950/50 px-2 py-1 text-[10px] font-bold text-white">{ar('منظور المسعف', 'Responder view')}</div>
-        <p className="absolute bottom-2 end-3 z-20 text-[11px] font-semibold text-slate-800 dark:text-slate-100">{ar('اختر المسار واجب عن السؤال!', 'Change lanes and answer!')}</p>
+        <p className="absolute bottom-2 end-3 z-20 text-[11px] font-semibold text-slate-800 dark:text-slate-100">{ar('اسحب أو اختر مسارًا، ثم أجب عن السؤال', 'Swipe or choose a lane, then answer')}</p>
       </div>
 
       <div className="grid grid-cols-3 gap-2" aria-label={ar('تحريك المسعف بين المسارات', 'Move the runner between lanes')}>
-        {[-1, 0, 1].map((targetLane) => <Button key={targetLane} type="button" variant={lane === targetLane ? 'default' : 'outline'} size="sm" disabled={phase !== 'running'} onClick={() => moveToLane(targetLane)} className="h-10">{targetLane === -1 ? ar('مسار يسار', 'Left lane') : targetLane === 0 ? ar('الوسط', 'Center') : ar('مسار يمين', 'Right lane')}</Button>)}
+        {[-1, 0, 1].map((targetLane) => <Button key={targetLane} type="button" variant={lane === targetLane ? 'default' : 'outline'} size="sm" aria-pressed={lane === targetLane} disabled={phase !== 'running'} onClick={() => moveToLane(targetLane)} className="h-10">{targetLane === -1 ? ar('مسار يسار', 'Left lane') : targetLane === 0 ? ar('الوسط', 'Center') : ar('مسار يمين', 'Right lane')}</Button>)}
       </div>
 
       {phase === 'feedback' && result && (
@@ -389,21 +449,27 @@ export function FirstAidRunnerGame({ onComplete }: { onComplete: (gameId: FirstA
           <p className="mt-1 text-sm leading-6">{ar(question.explanationAr, question.explanationEn)}</p>
           {result !== 'correct' && <p className="mt-2 text-sm font-semibold text-emerald-700 dark:text-emerald-400">{ar('الإجابة الصحيحة: ', 'Correct answer: ')}{ar(question.choices.find((choice) => choice.correct)?.ar ?? '', question.choices.find((choice) => choice.correct)?.en ?? '')}</p>}
           <a className="mt-2 inline-block text-xs font-semibold text-primary underline" href={SOURCES[question.source]} target="_blank" rel="noreferrer">{ar(`المصدر: ${question.source}`, `Source: ${question.source}`)}</a>
-          <div><Button className="mt-3" size="sm" onClick={continueRun}>{ar(lives <= 0 ? 'عرض النتيجة' : round + 1 === QUESTIONS.length ? 'إنهاء المسار' : 'تابع الجري', lives <= 0 ? 'See result' : round + 1 === QUESTIONS.length ? 'Finish course' : 'Keep running')}</Button></div>
+          <p className="mt-3 text-xs text-muted-foreground">{ar('سيظهر السؤال التالي تلقائيًا عند انتهاء الخمس ثواني.', 'The next question appears automatically when the five seconds are up.')}</p>
         </div>
       )}
 
       {phase === 'ready' ? (
         <div className="rounded-2xl border bg-primary/5 p-5 text-center">
           <h3 className="text-xl font-black">{ar('عداء الإنقاذ', 'Rescue Runner')}</h3>
-          <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-muted-foreground">{ar('منظور خلف المسعف وثلاثة مسارات. بدّل المسار بالأزرار أو بأسهم الكيبورد واجمع العملات التي تمر في مسارك. قبل كل عقبة يظهر سؤال بثلاثة اختيارات ولديك ٧ ثوانٍ؛ الإجابة الصحيحة تقفز فوق العقبة وتضيف نقاطًا وعملة مكافأة، والخطأ أو انتهاء الوقت يخصم حياة ويشرح المعلومة.', 'Run from a third-person view across three lanes. Switch lanes with buttons or arrow keys to collect coins in your path. Each obstacle brings a three-choice first-aid question with 7 seconds to answer; a correct answer jumps over it for points and a bonus coin, while a wrong answer or timeout costs a life and explains the fact.')}</p>
+          <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-muted-foreground">{ar('منظور خلف المسعف وثلاثة مسارات. بدّل المسار بالسحب على الهاتف أو بالأزرار أو بأسهم الكيبورد، واجمع العملات. يظهر سؤال جديد كل خمس ثوانٍ بثلاثة اختيارات؛ الإجابة الصحيحة تضيف نقاطًا وعملة مكافأة، والخطأ أو انتهاء الوقت يخصم حياة، ثم ينتقل السؤال تلقائيًا مع عرض التفسير.', 'Run from a third-person view across three lanes. Swipe on mobile, use the buttons, or press the arrow keys to switch lanes and collect coins. A new three-choice first-aid question appears every five seconds. Correct answers earn points and a bonus coin; a wrong answer or timeout costs a life, then the game advances automatically with an explanation.')}</p>
+          <div className="mx-auto mt-3 inline-flex flex-wrap justify-center gap-4 rounded-lg border bg-background/80 px-4 py-2 text-sm">
+            <span>{ar('أفضل نتيجة:', 'Best score:')} <b className="text-amber-600">{bestScore}</b></span>
+            <span>{ar('أفضل كوينز:', 'Best coins:')} <b className="text-amber-600">{bestCoins}</b></span>
+            <span>{ar('أفضل مراحل:', 'Best stages:')} <b className="text-amber-600">{bestRounds} / {QUESTIONS.length}</b></span>
+          </div>
           <Button className="mt-4" onClick={startRun}><Zap className="me-2 h-4 w-4" />{ar('ابدأ الجري', 'Start running')}</Button>
         </div>
       ) : phase === 'won' || phase === 'lost' ? (
         <div className={`rounded-2xl border p-5 text-center ${phase === 'won' ? 'border-emerald-500/30 bg-emerald-500/5' : 'border-rose-500/30 bg-rose-500/5'}`} role="status">
           <Trophy className={`mx-auto h-8 w-8 ${phase === 'won' ? 'text-amber-500' : 'text-muted-foreground'}`} />
           <h3 className="mt-2 text-xl font-black">{phase === 'won' ? ar('وصلت لخط النهاية!', 'You reached the finish!') : ar('انتهت المحاولة', 'Run over')}</h3>
-          <p className="mt-1 text-sm text-muted-foreground">{ar(`جمعت ${score} نقطة و${runCoins} كوينز في الجولة.`, `You collected ${score} points and ${runCoins} coins this run.`)} {ar('النقاط اليومية للعبة تُحتسب مرة واحدة.', 'Daily game XP is awarded once.')}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{ar(`جمعت ${score} نقطة و${runCoins} كوينز في الجولة.`, `You collected ${score} points and ${runCoins} coins this run.`)} {ar('تم حفظ أفضل نتيجة وأفضل عدد كوينز لحسابك.', 'Your best score and coin count are saved to your account.')}</p>
+          <p className="mt-1 text-sm font-semibold text-amber-700 dark:text-amber-300">{ar(`رقمك القياسي: ${Math.max(bestScore, score)} نقطة · ${Math.max(bestCoins, runCoins)} كوينز`, `Personal best: ${Math.max(bestScore, score)} points · ${Math.max(bestCoins, runCoins)} coins`)}</p>
           <Button variant="outline" className="mt-4" onClick={startRun}>{ar('العب مرة أخرى', 'Run again')}</Button>
         </div>
       ) : null}

@@ -5,7 +5,7 @@ import {
   Dumbbell, Settings as SettingsIcon, Home, Siren, HeartPulse, Pill,
   Lightbulb, Salad, MapPin, Newspaper, Activity, BookOpen,
   Brain, ClipboardPlus, MessageSquare, Info, UsersRound, CircleHelp,
-  Bell,
+  Bell, Flag, LifeBuoy,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
@@ -53,6 +53,32 @@ type AppointmentNotification = {
   created_at: string;
 };
 
+type SupportNotification = {
+  id: string;
+  recipient_user_id: string;
+  thread_id: string;
+  message_id: string;
+  sender_user_id: string;
+  preview: string;
+  is_read: boolean;
+  created_at: string;
+};
+
+type AdminSessionNotification = {
+  id: string;
+  recipient_user_id: string;
+  booking_id: string | null;
+  conversation_id: string | null;
+  event_type: string;
+  title_ar: string;
+  title_en: string;
+  body_ar: string;
+  body_en: string;
+  href: string;
+  is_read: boolean;
+  created_at: string;
+};
+
 type Item =
   | { kind: 'section'; id: string; labelKey: string; icon: typeof Home }
   | { kind: 'route'; to: string; labelKey: string; icon: typeof Home; auth?: boolean };
@@ -72,6 +98,8 @@ const items: Item[] = [
   { kind: 'route', to: '/articles', labelKey: 'nav.articles', icon: Newspaper },
   { kind: 'route', to: '/how-to-use', labelKey: 'nav.howToUse', icon: CircleHelp },
   { kind: 'route', to: '/about', labelKey: 'nav.about', icon: Info },
+  { kind: 'route', to: '/report', labelKey: 'nav.report', icon: Flag, auth: true },
+  { kind: 'route', to: '/support', labelKey: 'nav.support', icon: LifeBuoy, auth: true },
   { kind: 'route', to: '/find-doctor', labelKey: 'nav.findDoctor', icon: Stethoscope, auth: true },
   { kind: 'route', to: '/personal-diagnosis', labelKey: 'nav.diagnose', icon: ClipboardPlus, auth: true },
   { kind: 'route', to: '/ask-me', labelKey: 'nav.askMe', icon: MessageSquare, auth: true },
@@ -90,6 +118,8 @@ export const Header = () => {
   const [chatNotifications, setChatNotifications] = useState<ChatNotification[]>([]);
   const [applicationNotifications, setApplicationNotifications] = useState<ApplicationNotification[]>([]);
   const [appointmentNotifications, setAppointmentNotifications] = useState<AppointmentNotification[]>([]);
+  const [supportNotifications, setSupportNotifications] = useState<SupportNotification[]>([]);
+  const [adminSessionNotifications, setAdminSessionNotifications] = useState<AdminSessionNotification[]>([]);
   const pendingSection = useRef<string | null>(null);
 
   useEffect(() => {
@@ -97,22 +127,34 @@ export const Header = () => {
       setChatNotifications([]);
       setApplicationNotifications([]);
       setAppointmentNotifications([]);
+      setSupportNotifications([]);
+      setAdminSessionNotifications([]);
       return;
     }
 
     let active = true;
     const loadNotifications = async () => {
-      const [chatResult, applicationResult, appointmentResult] = await Promise.all([
+      const [chatResult, applicationResult, appointmentResult, supportResult, adminRoleResult] = await Promise.all([
         supabase.from('chat_notifications').select('*').eq('recipient_user_id', userId).order('created_at', { ascending: false }).limit(20),
         supabase.from('doctor_application_notifications').select('*').eq('recipient_user_id', userId).order('created_at', { ascending: false }).limit(20),
         supabase.from('appointment_notifications').select('*').eq('recipient_user_id', userId).order('created_at', { ascending: false }).limit(20),
+        supabase.from('admin_support_notifications').select('*').eq('recipient_user_id', userId).order('created_at', { ascending: false }).limit(20),
+        supabase.rpc('has_role', { _user_id: userId, _role: 'admin' }),
       ]);
+      const adminSessionResult = !adminRoleResult.error && adminRoleResult.data
+        ? await supabase.from('admin_session_notifications').select('*').eq('recipient_user_id', userId).order('created_at', { ascending: false }).limit(20)
+        : null;
       if (active && !chatResult.error) setChatNotifications((chatResult.data ?? []) as ChatNotification[]);
       if (active && !applicationResult.error) setApplicationNotifications((applicationResult.data ?? []) as ApplicationNotification[]);
       if (active && !appointmentResult.error) setAppointmentNotifications((appointmentResult.data ?? []) as AppointmentNotification[]);
+      if (active && !supportResult.error) setSupportNotifications((supportResult.data ?? []) as SupportNotification[]);
+      if (active) setAdminSessionNotifications((adminSessionResult?.data ?? []) as AdminSessionNotification[]);
       if (chatResult.error) console.error('Could not load chat notifications:', chatResult.error);
       if (applicationResult.error) console.error('Could not load doctor application notifications:', applicationResult.error);
       if (appointmentResult.error) console.error('Could not load appointment notifications:', appointmentResult.error);
+      if (supportResult.error) console.error('Could not load support notifications:', supportResult.error);
+      if (adminRoleResult.error) console.error('Could not verify administrator notification access:', adminRoleResult.error);
+      if (adminSessionResult?.error) console.error('Could not load administrator session notifications:', adminSessionResult.error);
     };
 
     void loadNotifications();
@@ -172,11 +214,52 @@ export const Header = () => {
           systemNotification.onclick = () => { window.focus(); openSession(); systemNotification.close(); };
         }
       })
+      .on('postgres_changes', {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'admin_support_notifications',
+        filter: `recipient_user_id=eq.${userId}`,
+      }, (payload) => {
+        const notification = payload.new as SupportNotification;
+        setSupportNotifications((current) => [notification, ...current.filter((item) => item.id !== notification.id)].slice(0, 20));
+        const openSupport = () => navigate(`/support?thread=${notification.thread_id}`);
+        sonnerToast(L('رسالة جديدة من الدعم', 'New support message'), {
+          description: notification.preview,
+          action: { label: L('فتح المحادثة', 'Open chat'), onClick: openSupport },
+        });
+        if ('Notification' in window && Notification.permission === 'granted') {
+          const systemNotification = new Notification(L('رسالة جديدة من الدعم', 'New support message'), { body: notification.preview });
+          systemNotification.onclick = () => { window.focus(); openSupport(); systemNotification.close(); };
+        }
+      })
       .subscribe();
+
+    let adminChannel: ReturnType<typeof supabase.channel> | undefined;
+    void supabase.rpc('has_role', { _user_id: userId, _role: 'admin' }).then(({ data, error }) => {
+      if (!active || error || !data) return;
+      adminChannel = supabase
+        .channel(`admin-session-notifications-${userId}`)
+        .on('postgres_changes', {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'admin_session_notifications',
+          filter: `recipient_user_id=eq.${userId}`,
+        }, (payload) => {
+          const notification = payload.new as AdminSessionNotification;
+          setAdminSessionNotifications((current) => [notification, ...current.filter((item) => item.id !== notification.id)].slice(0, 20));
+          const openSession = () => navigate(notification.href);
+          sonnerToast(language === 'ar' ? notification.title_ar : notification.title_en, {
+            description: language === 'ar' ? notification.body_ar : notification.body_en,
+            action: { label: L('عرض الجلسة', 'View session'), onClick: openSession },
+          });
+        })
+        .subscribe();
+    });
 
     return () => {
       active = false;
       void supabase.removeChannel(channel);
+      if (adminChannel) void supabase.removeChannel(adminChannel);
     };
   }, [userId, language, navigate]);
 
@@ -207,6 +290,24 @@ export const Header = () => {
     navigate(notification.href || `/chat/${notification.conversation_id}`);
   };
 
+  const openSupportNotification = async (notification: SupportNotification) => {
+    if (!notification.is_read) {
+      const { error } = await supabase.from('admin_support_notifications').update({ is_read: true }).eq('id', notification.id);
+      if (error) sonnerToast.error(L('تعذر تحديث الإشعار', 'Could not update notification'));
+      else setSupportNotifications((current) => current.map((item) => item.id === notification.id ? { ...item, is_read: true } : item));
+    }
+    navigate(`/support?thread=${notification.thread_id}`);
+  };
+
+  const openAdminSessionNotification = async (notification: AdminSessionNotification) => {
+    if (!notification.is_read) {
+      const { error } = await supabase.from('admin_session_notifications').update({ is_read: true }).eq('id', notification.id);
+      if (error) sonnerToast.error(L('تعذر تحديث الإشعار', 'Could not update notification'));
+      else setAdminSessionNotifications((current) => current.map((item) => item.id === notification.id ? { ...item, is_read: true } : item));
+    }
+    navigate(notification.href);
+  };
+
   /** Home-page sections are reachable from every page. */
   const goSection = (id: string) => {
     pendingSection.current = id;
@@ -234,7 +335,11 @@ export const Header = () => {
                 <DropdownMenuTrigger asChild>
                   <Button variant="ghost" size="icon" className="relative rounded-full" aria-label={L('الإشعارات', 'Notifications')}>
                     <Bell className="h-5 w-5" />
-                    {(chatNotifications.some((notification) => !notification.is_read) || applicationNotifications.some((notification) => !notification.is_read) || appointmentNotifications.some((notification) => !notification.is_read)) && (
+                    {(chatNotifications.some((notification) => !notification.is_read)
+                      || applicationNotifications.some((notification) => !notification.is_read)
+                      || appointmentNotifications.some((notification) => !notification.is_read)
+                      || supportNotifications.some((notification) => !notification.is_read)
+                      || adminSessionNotifications.some((notification) => !notification.is_read)) && (
                       <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-destructive ring-2 ring-background" />
                     )}
                   </Button>
@@ -251,6 +356,29 @@ export const Header = () => {
                       <span className="block font-medium">{notification.title}</span>
                       <span className="block text-xs text-muted-foreground">{notification.body}</span>
                       <span className="block text-[11px] font-semibold text-primary">{L('اضغط للدخول للجلسة', 'Tap to join session')}</span>
+                      <span className="block text-[11px] text-muted-foreground">{new Date(notification.created_at).toLocaleString(language === 'ar' ? 'ar-EG' : 'en-US')}</span>
+                    </DropdownMenuItem>
+                  ))}
+                  {adminSessionNotifications.map((notification) => (
+                    <DropdownMenuItem
+                      key={`admin-session-${notification.id}`}
+                      onSelect={() => void openAdminSessionNotification(notification)}
+                      className={cn('block cursor-pointer whitespace-normal py-2', !notification.is_read && 'bg-primary/5')}
+                    >
+                      <span className="block font-medium">{language === 'ar' ? notification.title_ar : notification.title_en}</span>
+                      <span className="block text-xs text-muted-foreground">{language === 'ar' ? notification.body_ar : notification.body_en}</span>
+                      <span className="block text-[11px] font-semibold text-primary">{L('عرض الجلسة بوضع القراءة فقط', 'Open read-only session view')}</span>
+                      <span className="block text-[11px] text-muted-foreground">{new Date(notification.created_at).toLocaleString(language === 'ar' ? 'ar-EG' : 'en-US')}</span>
+                    </DropdownMenuItem>
+                  ))}
+                  {supportNotifications.map((notification) => (
+                    <DropdownMenuItem
+                      key={`support-${notification.id}`}
+                      onSelect={() => void openSupportNotification(notification)}
+                      className={cn('block cursor-pointer whitespace-normal py-2', !notification.is_read && 'bg-primary/5')}
+                    >
+                      <span className="block font-medium">{L('رسالة جديدة من الدعم', 'New support message')}</span>
+                      <span className="block text-xs text-muted-foreground">{notification.preview}</span>
                       <span className="block text-[11px] text-muted-foreground">{new Date(notification.created_at).toLocaleString(language === 'ar' ? 'ar-EG' : 'en-US')}</span>
                     </DropdownMenuItem>
                   ))}
@@ -276,7 +404,11 @@ export const Header = () => {
                       <span className="block text-[11px] text-muted-foreground">{new Date(notification.created_at).toLocaleString(language === 'ar' ? 'ar-EG' : 'en-US')}</span>
                     </DropdownMenuItem>
                   ))}
-                  {chatNotifications.length === 0 && applicationNotifications.length === 0 && appointmentNotifications.length === 0 && (
+                  {chatNotifications.length === 0
+                    && applicationNotifications.length === 0
+                    && appointmentNotifications.length === 0
+                    && supportNotifications.length === 0
+                    && adminSessionNotifications.length === 0 && (
                     <DropdownMenuItem disabled>{L('لا توجد إشعارات جديدة', 'No notifications')}</DropdownMenuItem>
                   )}
                 </DropdownMenuContent>

@@ -13,7 +13,7 @@ import { Header } from '@/components/Header';
 import { Footer } from '@/components/Footer';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { isAssessment } from '../../supabase/functions/ai-diagnosis/assessment';
-import { getRegisteredUserName, getSiteCreatorReply } from '@/lib/siteIdentity';
+import { getSiteCreatorReply } from '@/lib/siteIdentity';
 import { announceAiResponse } from '@/lib/aiResponse';
 
 const PersonalDiagnosis = () => {
@@ -68,9 +68,8 @@ const PersonalDiagnosis = () => {
   }, [user, authLoading, navigate, toast, L]);
 
   const handleDiagnosis = async () => {
-    let creatorReply = getSiteCreatorReply(symptoms);
+    const creatorReply = getSiteCreatorReply(symptoms);
     if (creatorReply) {
-      creatorReply = getSiteCreatorReply(symptoms, await getRegisteredUserName(user)) ?? creatorReply;
       setSiteCreatorReply(creatorReply);
       announceAiResponse(creatorReply);
       return;

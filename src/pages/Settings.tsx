@@ -11,7 +11,7 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
 import { toast } from 'sonner';
-import { Mail, KeyRound, LogOut, Trash2, Loader2, Moon, Sun, Languages, Settings as SettingsIcon, Eye, EyeOff } from 'lucide-react';
+import { Mail, KeyRound, LogOut, Trash2, Loader2, Moon, Sun, Settings as SettingsIcon, Eye, EyeOff } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -19,7 +19,7 @@ import { useTheme } from '@/contexts/ThemeContext';
 
 const SettingsPage = () => {
   const { user, signOut } = useAuth();
-  const { t, language, setLanguage, dir, L } = useLanguage();
+  const { t, dir, L } = useLanguage();
   const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
 
@@ -174,10 +174,6 @@ const SettingsPage = () => {
               <Button variant="outline" onClick={toggleTheme} className="gap-2">
                 {theme === 'light' ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
                 {t('theme.toggle')}
-              </Button>
-              <Button variant="outline" onClick={() => setLanguage(language === 'ar' ? 'en' : 'ar')} className="gap-2">
-                <Languages className="h-4 w-4" />
-                {L('English 🇬🇧', 'العربية 🇪🇬')}
               </Button>
             </CardContent>
           </Card>

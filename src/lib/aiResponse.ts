@@ -1,7 +1,10 @@
 import { toast } from 'sonner';
 
+export const sanitizeAiResponse = (response: string) =>
+  response.replace(/يا\s+نبمكط(?:،|,)?/g, '').replace(/\n{3,}/g, '\n\n').trim();
+
 export const announceAiResponse = (response: string) => {
-  const plainText = response.replace(/[*_`#]/g, '').replace(/\s+/g, ' ').trim();
+  const plainText = sanitizeAiResponse(response).replace(/[*_`#]/g, '').replace(/\s+/g, ' ').trim();
   const summary = plainText.length > 220 ? `${plainText.slice(0, 217)}...` : plainText;
   const isArabic = /[\u0600-\u06FF]/.test(summary);
 

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Activity, Backpack, Brain, Eye, HeartPulse, RotateCcw, Sparkles, Stethoscope, Trophy, Zap } from 'lucide-react';
+import { Activity, Backpack, Brain, Car, Eye, HeartPulse, RotateCcw, ShieldCheck, Sparkles, Stethoscope, TriangleAlert, Trophy, Users, Wind, Zap } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
@@ -22,10 +22,12 @@ const kitItems = [
   { id: 'medicine', ar: 'أدوية لإعطائها دون تقييم', en: 'Medication to give without assessment', right: false },
 ];
 const dangerItems = [
-  { id: 'traffic', ar: 'حركة مرور بجوار المصاب', en: 'Traffic moving beside the casualty' },
-  { id: 'wire', ar: 'سلك كهرباء مكشوف', en: 'An exposed electrical wire' },
-  { id: 'smoke', ar: 'دخان يقترب من المكان', en: 'Smoke moving toward the scene' },
-  { id: 'glass', ar: 'زجاج مكسور على الأرض', en: 'Broken glass on the ground' },
+  { id: 'traffic', ar: 'سيارات تتحرك بجوار المصاب', en: 'Moving traffic beside the casualty', hazard: true, icon: Car },
+  { id: 'wire', ar: 'سلك كهرباء مكشوف على الأرض', en: 'An exposed electrical wire on the ground', hazard: true, icon: Zap },
+  { id: 'smoke', ar: 'دخان يقترب من مكان الحادث', en: 'Smoke moving toward the scene', hazard: true, icon: Wind },
+  { id: 'glass', ar: 'شظايا زجاج على الأرض', en: 'Broken glass scattered on the ground', hazard: true, icon: TriangleAlert },
+  { id: 'kit', ar: 'حقيبة إسعاف مغلقة بعيدًا عن الخطر', en: 'A closed first-aid kit away from danger', hazard: false, icon: ShieldCheck },
+  { id: 'bystander', ar: 'شخص يطلب المساعدة من مكان آمن', en: 'A bystander calling for help from a safe place', hazard: false, icon: Users },
 ];
 const games: { id: Game; ar: string; en: string; icon: typeof Activity }[] = [
   { id: 'runner', ar: 'عداء الإنقاذ', en: 'Rescue runner', icon: Zap },
@@ -38,7 +40,19 @@ const games: { id: Game; ar: string; en: string; icon: typeof Activity }[] = [
   { id: 'cards', ar: 'بطاقات الذاكرة', en: 'Flashcards', icon: RotateCcw },
 ];
 
-export function FirstAidGameLab({ onComplete }: { onComplete: (gameId: FirstAidGameId) => Promise<unknown> }) {
+export function FirstAidGameLab({
+  onComplete,
+  runnerBestScore,
+  runnerBestCoins,
+  runnerBestRounds,
+  onSaveRunnerResult,
+}: {
+  onComplete: (gameId: FirstAidGameId) => Promise<unknown>;
+  runnerBestScore: number;
+  runnerBestCoins: number;
+  runnerBestRounds: number;
+  onSaveRunnerResult: (score: number, coins: number, rounds: number) => Promise<void>;
+}) {
   const { L, language } = useLanguage();
   const ar = language === 'ar';
   const [game, setGame] = useState<Game>('runner');
@@ -80,7 +94,7 @@ export function FirstAidGameLab({ onComplete }: { onComplete: (gameId: FirstAidG
   const resetGame = (next: Game) => { setGame(next); setChecked(false); setTriage([]); setKit([]); setDanger([]); setPatientQuestion(null); setDetectiveAnswer(null); setCardResult(null); setShowAnswer(false); setRhythmRunning(false); setRhythmRewarded(false); setSeconds(15); setTaps(0); };
   const orderCorrect = triage.length === 3 && triage.every((id, index) => id === patients[index].id);
   const kitScore = kitItems.filter((item) => kit.includes(item.id) === item.right).length;
-  const dangerScore = danger.length;
+  const dangerScore = dangerItems.filter((item) => danger.includes(item.id) === item.hazard).length;
   const finishRhythm = () => { setRhythmRunning(false); setSeconds(0); };
 
   return <Card id="first-aid-game-lab" className="rescue-game-shell mb-7 scroll-mt-24 overflow-hidden border-primary/20 shadow-xl">
@@ -100,7 +114,7 @@ export function FirstAidGameLab({ onComplete }: { onComplete: (gameId: FirstAidG
       {games.map(({ id, ar: labelAr, en, icon: Icon }) => <Button key={id} role="tab" aria-selected={game === id} variant={game === id ? 'default' : 'outline'} size="sm" className={`rescue-game-tab shrink-0 ${game === id ? 'rescue-game-tab-active' : ''}`} onClick={() => resetGame(id)}><Icon className="me-2 h-4 w-4" />{L(labelAr, en)}</Button>)}
     </div>
     <CardContent key={game} data-game={game} className="rescue-stage-enter min-h-72 p-4 md:p-6">
-      {game === 'runner' && <FirstAidRunnerGame onComplete={onComplete} />}
+      {game === 'runner' && <FirstAidRunnerGame onComplete={onComplete} bestScore={runnerBestScore} bestCoins={runnerBestCoins} bestRounds={runnerBestRounds} onSaveResult={onSaveRunnerResult} />}
       {game === 'triage' && <div className="space-y-4">
         <h3 className="text-lg font-bold">{L('رتّب الأولوية التعليمية للمصابين', 'Set an educational priority order')}</h3>
         <p className="text-sm text-muted-foreground">{L('اسحب ترتيبك بالضغط على المصابين بالتتابع. في حادث حقيقي اتصل بـ123 واتبع توجيهات الطوارئ؛ هذا تدريب مبسط وليس فرزًا طبيًا معتمدًا.', 'Select the people in priority order. In a real emergency call 123 and follow emergency services; this is simplified practice, not certified triage.')}</p>
@@ -117,13 +131,45 @@ export function FirstAidGameLab({ onComplete }: { onComplete: (gameId: FirstAidG
       </div>}
 
       {game === 'danger' && <div className="space-y-4">
-        <h3 className="text-lg font-bold">{L('أمّن المكان قبل الاقتراب', 'Make the scene safe first')}</h3><p className="text-sm text-muted-foreground">{L('مشهد توضيحي: اختر كل ما قد يعرّضك أو يعرّض المصاب للخطر.', 'Illustrated scene: select anything that could endanger you or the casualty.')}</p>
-        <div className="relative mx-auto min-h-56 max-w-2xl overflow-hidden rounded-2xl border-2 border-dashed border-primary/30 bg-gradient-to-b from-sky-100 to-stone-100 p-4 dark:from-sky-950 dark:to-stone-900">
-          <div className="absolute inset-x-0 bottom-7 h-12 -rotate-2 bg-stone-400/30" /><div className="absolute bottom-16 left-1/2 h-5 w-14 -translate-x-1/2 rounded-full bg-rose-500/70" />
-          {dangerItems.map((item, index) => <button key={item.id} type="button" disabled={checked} aria-label={L(item.ar, item.en)} aria-pressed={danger.includes(item.id)} onClick={() => setDanger((old) => old.includes(item.id) ? old.filter((id) => id !== item.id) : [...old, item.id])} className={`absolute z-10 rounded-full border px-3 py-2 text-xs font-black shadow ${danger.includes(item.id) ? 'border-rose-600 bg-rose-600 text-white' : 'border-background bg-background/90 hover:border-primary'}`} style={{ top: `${12 + Math.floor(index / 2) * 50}%`, left: index % 2 ? '58%' : '7%' }}>{danger.includes(item.id) ? L(item.ar, item.en) : '؟'}</button>)}
-          <span className="absolute bottom-2 end-3 rounded bg-background/80 px-2 py-1 text-xs">{L('مشهد تدريبي', 'Practice scene')}</span>
-        </div><Button disabled={!danger.length || checked} onClick={() => { setChecked(true); if (dangerScore === dangerItems.length) void onComplete('danger'); }}>{L('تحقق من المخاطر', 'Check hazards')}</Button>
-        {checked && <Feedback good={dangerScore === dangerItems.length} text={L('الأخطار الأربعة هي المرور والكهرباء والدخان والزجاج. لا تدخل منطقة غير آمنة؛ ابتعد واتصل بالطوارئ.', 'The four hazards are traffic, electricity, smoke, and broken glass. Do not enter an unsafe area; move away and call emergency services.')} />}
+        <h3 className="text-lg font-bold">{L('اكتشف الخطر قبل الاقتراب', 'Spot danger before approaching')}</h3>
+        <p className="text-sm text-muted-foreground">{L('اضغط على كل مصدر خطر في المشهد، واترك الأشياء الآمنة بدون تحديد. الأيقونات والأوصاف ظاهرة لتسهيل التمييز.', 'Select every hazard in the scene and leave safe items unselected. Icons and labels are shown clearly.')}</p>
+        <div className="mx-auto max-w-3xl rounded-2xl border-2 border-primary/30 bg-gradient-to-br from-sky-100 via-stone-100 to-amber-50 p-4 dark:from-sky-950 dark:via-stone-900 dark:to-amber-950">
+          <div className="mb-4 flex items-center justify-between gap-3 rounded-lg bg-background/80 px-3 py-2 text-sm">
+            <span className="font-bold">{L('مشهد حادث تدريبي', 'Practice accident scene')}</span>
+            <span aria-live="polite" className="rounded-full bg-primary/10 px-3 py-1 font-semibold text-primary">
+              <span dir="ltr">{danger.length} / {dangerItems.length}</span> {L('عناصر محددة', 'items selected')}
+            </span>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {dangerItems.map((item) => {
+              const Icon = item.icon;
+              const selected = danger.includes(item.id);
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  disabled={checked}
+                  aria-label={L(item.ar, item.en)}
+                  aria-pressed={selected}
+                  onClick={() => setDanger((old) => selected ? old.filter((id) => id !== item.id) : [...old, item.id])}
+                  className={`flex min-h-28 items-center gap-3 rounded-xl border-2 p-3 text-start shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                    selected
+                      ? 'border-rose-600 bg-rose-600 text-white'
+                      : 'border-background bg-background/95 hover:border-primary/60'
+                  }`}
+                >
+                  <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full ${selected ? 'bg-white/15' : 'bg-primary/10 text-primary'}`}>
+                    <Icon className="h-6 w-6" aria-hidden="true" />
+                  </span>
+                  <span className="min-w-0 flex-1 text-sm font-bold leading-6">{L(item.ar, item.en)}</span>
+                  {selected && <span className="text-xs font-black">{L('محدد', 'Selected')}</span>}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <Button disabled={!danger.length || checked} onClick={() => { setChecked(true); if (dangerScore === dangerItems.length) void onComplete('danger'); }}>{L('تحقق من اختياراتك', 'Check your choices')}</Button>
+        {checked && <Feedback good={dangerScore === dangerItems.length} text={L('مصادر الخطر هي حركة المرور والكهرباء والدخان والزجاج. حقيبة الإسعاف والشخص الذي يطلب المساعدة من مكان آمن ليسا خطرًا. لا تدخل منطقة غير آمنة؛ ابتعد واتصل بالطوارئ 123.', 'The hazards are moving traffic, electricity, smoke, and broken glass. The first-aid kit and the bystander calling from safety are not hazards. Stay out of unsafe areas and call emergency services.')} />}
       </div>}
 
       {game === 'rhythm' && <div className="space-y-4 text-center">
