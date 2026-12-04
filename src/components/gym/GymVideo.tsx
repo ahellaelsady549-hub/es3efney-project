@@ -6,42 +6,83 @@ import { Input } from '@/components/ui/input';
 import { toast } from 'sonner';
 import { Video, Loader2, Upload } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
+import type { Database } from '@/integrations/supabase/types';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
+
+type GymVideoAnalysis = Pick<Database['public']['Tables']['gym_video_analyses']['Row'], 'id' | 'exercise_name' | 'analysis'>;
 
 /** Extract evenly spaced frames from a local video file as JPEG data URLs. */
 async function extractFrames(file: File, count = 5): Promise<string[]> {
   const url = URL.createObjectURL(file);
   const video = document.createElement('video');
-  video.src = url;
   video.muted = true;
   video.playsInline = true;
+  video.preload = 'auto';
 
-  await new Promise<void>((resolve, reject) => {
-    video.onloadedmetadata = () => resolve();
-    video.onerror = () => reject(new Error('تعذّر قراءة الفيديو'));
-  });
-
-  const duration = video.duration && isFinite(video.duration) ? video.duration : 1;
-  const canvas = document.createElement('canvas');
-  const scale = Math.min(1, 640 / (video.videoWidth || 640));
-  canvas.width = Math.round((video.videoWidth || 640) * scale);
-  canvas.height = Math.round((video.videoHeight || 360) * scale);
-  const ctx = canvas.getContext('2d')!;
-  const frames: string[] = [];
-
-  for (let i = 0; i < count; i++) {
-    const t = (duration * (i + 0.5)) / count;
-    await new Promise<void>((resolve) => {
-      video.onseeked = () => resolve();
-      video.currentTime = Math.min(t, Math.max(0, duration - 0.05));
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const timeout = window.setTimeout(() => reject(new Error('VIDEO_LOAD_TIMEOUT')), 15000);
+      video.onloadedmetadata = () => {
+        window.clearTimeout(timeout);
+        resolve();
+      };
+      video.onerror = () => {
+        window.clearTimeout(timeout);
+        const errorCode = video.error?.code;
+        reject(new Error(errorCode === 3 || errorCode === 4 ? 'VIDEO_FORMAT_UNSUPPORTED' : 'VIDEO_READ_FAILED'));
+      };
+      video.src = url;
+      video.load();
     });
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    frames.push(canvas.toDataURL('image/jpeg', 0.7));
-  }
 
-  URL.revokeObjectURL(url);
-  return frames;
+    if (!video.videoWidth || !video.videoHeight || !Number.isFinite(video.duration) || video.duration <= 0) {
+      throw new Error('VIDEO_INVALID');
+    }
+
+    const canvas = document.createElement('canvas');
+    const scale = Math.min(1, 640 / video.videoWidth);
+    canvas.width = Math.round(video.videoWidth * scale);
+    canvas.height = Math.round(video.videoHeight * scale);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('VIDEO_CANVAS_UNAVAILABLE');
+    const frames: string[] = [];
+
+    for (let i = 0; i < count; i++) {
+      const t = (video.duration * (i + 0.5)) / count;
+      await new Promise<void>((resolve, reject) => {
+        const cleanup = () => {
+          window.clearTimeout(timeout);
+          video.removeEventListener('seeked', onSeeked);
+          video.removeEventListener('error', onError);
+        };
+        const finish = (error?: Error) => {
+          cleanup();
+          if (error) reject(error);
+          else resolve();
+        };
+        const timeout = window.setTimeout(() => finish(new Error('VIDEO_SEEK_TIMEOUT')), 15000);
+        const onSeeked = () => finish();
+        const onError = () => finish(new Error(video.error?.code === 3 || video.error?.code === 4 ? 'VIDEO_FORMAT_UNSUPPORTED' : 'VIDEO_READ_FAILED'));
+        video.addEventListener('seeked', onSeeked, { once: true });
+        video.addEventListener('error', onError, { once: true });
+        try {
+          video.currentTime = Math.min(t, Math.max(0, video.duration - 0.05));
+        } catch {
+          finish(new Error('VIDEO_SEEK_FAILED'));
+        }
+      });
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      frames.push(canvas.toDataURL('image/jpeg', 0.7));
+    }
+
+    return frames;
+  } finally {
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+    URL.revokeObjectURL(url);
+  }
 }
 
 export const GymVideo = () => {
@@ -50,7 +91,7 @@ export const GymVideo = () => {
   const [exercise, setExercise] = useState('');
   const [loading, setLoading] = useState(false);
   const [analysis, setAnalysis] = useState('');
-  const [history, setHistory] = useState<any[]>([]);
+  const [history, setHistory] = useState<GymVideoAnalysis[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const loadHistory = async () => {
@@ -93,8 +134,16 @@ export const GymVideo = () => {
       });
       loadHistory();
       toast.success(L('تم تحليل التمرين','Workout analyzed'));
-    } catch (e: any) {
-      toast.error(e?.message || L('تعذّر تحليل الفيديو','Could not analyze the video'));
+    } catch (error: unknown) {
+      const errorCode = error instanceof Error ? error.message : '';
+      const videoReadError = errorCode === 'VIDEO_FORMAT_UNSUPPORTED'
+        ? L('صيغة أو ترميز الفيديو غير مدعوم في المتصفح. جرّب تحويله إلى MP4 بترميز H.264.','This video codec is not supported by your browser. Try converting it to MP4 with H.264 encoding.')
+        : errorCode === 'VIDEO_LOAD_TIMEOUT' || errorCode === 'VIDEO_SEEK_TIMEOUT'
+          ? L('استغرق تجهيز الفيديو وقتًا طويلًا. جرّب مقطعًا أقصر أو أعد المحاولة.','Preparing the video took too long. Try a shorter clip or retry.')
+          : errorCode.startsWith('VIDEO_')
+            ? L('تعذّر فتح الفيديو أو استخراج لقطاته. تأكد من إمكانية تشغيله على جهازك ثم أعد المحاولة.','The video could not be opened or its frames extracted. Confirm it plays on your device, then try again.')
+            : null;
+      toast.error(videoReadError || (error instanceof Error ? error.message : L('تعذّر تحليل الفيديو','Could not analyze the video')));
     } finally {
       setLoading(false);
     }
