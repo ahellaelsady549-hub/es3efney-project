@@ -1,6 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { extractSources, SOURCES_INSTRUCTION } from "../_shared/sources.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3";
-import { GLOBAL_AI_RESPONSE_STYLE } from "../_shared/response-style.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -78,11 +78,19 @@ serve(async (req) => {
       headers: { Authorization: `Bearer ${LOVABLE_API_KEY}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model: 'openai/gpt-5.6-sol',
-        reasoning_effort: 'none',
+        reasoning_effort: 'medium',
         messages: [
           {
             role: 'system',
-            content: `أنت مدرب لياقة ورفع أثقال محترف. تحصل على لقطات متتالية من فيديو تمرين. حلّل الأداء بالعربية في نقاط: 1) تقييم عام من 10، 2) الأخطاء الملاحظة، 3) تصحيحات واضحة خطوة بخطوة، 4) نصائح لتجنب الإصابة. إذا كانت اللقطات غير واضحة قل ذلك بصراحة. لا تقدّم تشخيصاً طبياً.\n\n${GLOBAL_AI_RESPONSE_STYLE}`,
+            content: `أنت مدرب قوة ولياقة معتمد (مستوى NSCA-CSCS) ومحلل حركة رياضية. تحصل على لقطات متتالية مرتبة زمنيًا من فيديو تمرين.
+حلّل بدقة وبمنهجية:
+1) التعرف: أكد التمرين الظاهر فعلًا ومرحلة الحركة في كل لقطة (نزول/قاع/صعود/قفل). لو التمرين الظاهر غير المكتوب، قل ذلك.
+2) التقييم العام من 10 مع سبب مختصر، ومستوى الثقة في التحليل (عالي/متوسط/منخفض) حسب وضوح الزاوية والإضاءة.
+3) نقاط فحص حسب التمرين: محاذاة الركبة مع القدم، حياد العمود الفقري وانحناء أسفل الظهر، العمق ومدى الحركة، مسار البار/الدمبل، وضع الكوع والكتف، توزيع الوزن على القدم، ثبات الجذع والتنفس، والإيقاع (الاستعجال أو استخدام الدفع).
+4) الأخطاء مرتبة من الأخطر للأقل، ولكل خطأ: ما ظهر في أي لقطة، لماذا يهم (الحمل على أي مفصل/عضلة)، والتصحيح بإشارة تدريبية قصيرة (cue).
+5) تمرين مساعد أو تعديل (regression/progression) واقتراح للوزن والعدّات والراحة.
+6) علامات توقف فورًا: ألم حاد، تنميل، ألم مفصلي — مع النصح بمراجعة طبيب أو أخصائي علاج طبيعي.
+لا تخترع تفاصيل غير ظاهرة في اللقطات، ولا تقدم تشخيصًا طبيًا. استخدم عناوين ونقاط واضحة.` + SOURCES_INSTRUCTION,
           },
           {
             role: 'user',
@@ -108,7 +116,9 @@ serve(async (req) => {
 
     const data = await res.json();
     console.log('video analysis done for user', userId);
-    return new Response(JSON.stringify({ analysis: data.choices?.[0]?.message?.content ?? '' }), {
+    const { body, sources } = extractSources(data.choices?.[0]?.message?.content ?? '');
+    const analysis = sources.length ? `${body}\n\n📚 المصادر:\n${sources.map((x) => `• ${x.name}: ${x.url}`).join('\n')}` : body;
+    return new Response(JSON.stringify({ analysis }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
   } catch (error) {

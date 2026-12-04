@@ -1,5 +1,3 @@
-import { addedCareOptionsCount, physicalConditionCatalog, mentalConditionCatalog } from "@/data/conditionCatalog";
-import { treatments } from "@/data/treatments";
 import { firstAidAcademyLessonCount } from "@/data/firstAidPracticeLessons";
 import { Heart, Stethoscope, Brain, Cross, Users } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -9,20 +7,18 @@ import { usePublicSiteStats } from "@/hooks/usePublicSiteStats";
 export const AboutSection = () => {
   const { L } = useLanguage();
   const { stats: publicStats, error: statsError } = usePublicSiteStats();
-  const physicalDiseases = physicalConditionCatalog;
-  const mentalDiseases = mentalConditionCatalog;
   const stats = [
     {
       icon: Stethoscope,
-      count: physicalDiseases.length,
-      label: L("مرض جسدي", "Physical Disease"),
+      count: 450,
+      label: L("مرض جسدي مستهدف", "Target physical diseases"),
       color: "text-blue-500",
       bgColor: "bg-blue-500/10"
     },
     {
       icon: Cross,
-      count: treatments.length + addedCareOptionsCount,
-      label: L("خيار علاج ورعاية", "Treatment and care option"),
+      count: 1450,
+      label: L("خيار علاج ورعاية مستهدف", "Target treatment and care options"),
       color: "text-green-500",
       bgColor: "bg-green-500/10"
     },
@@ -35,8 +31,8 @@ export const AboutSection = () => {
     },
     {
       icon: Brain,
-      count: mentalDiseases.length,
-      label: L("مرض نفسي", "Mental Disorder"),
+      count: 200,
+      label: L("مرض نفسي مستهدف", "Target mental health conditions"),
       color: "text-purple-500",
       bgColor: "bg-purple-500/10"
     },
@@ -92,8 +88,8 @@ export const AboutSection = () => {
           <h3 className="text-xl md:text-2xl font-bold text-foreground mb-3">{L('ماذا نقدم؟', 'What do we offer?')}</h3>
           <p className="text-muted-foreground max-w-2xl mx-auto text-sm md:text-base">
             {L(
-              `نقدم قاعدة بيانات شاملة تضم ${physicalDiseases.length} مرض جسدي و${treatments.length + addedCareOptionsCount} خيار علاج ورعاية و${firstAidAcademyLessonCount} درسًا وتمرينًا تفاعليًا للإسعافات الأولية و${mentalDiseases.length} مرض نفسي، بالإضافة إلى أرقام الطوارئ وحاسبة BMI وخطط النظام الغذائي والبحث عن أقرب المستشفيات والصيدليات.`,
-              `We offer a comprehensive database of ${physicalDiseases.length} physical diseases, ${treatments.length + addedCareOptionsCount} treatment and care options, ${firstAidAcademyLessonCount} interactive first-aid lessons and scenarios, and ${mentalDiseases.length} mental health conditions, in addition to emergency numbers, a BMI calculator, diet plans, and nearby facility search.`,
+              `نسعى لاستكمال قاعدة البيانات لتضم 450 مرضًا جسديًا و200 مرض نفسي و1450 خيار علاج ورعاية، إلى جانب ${firstAidAcademyLessonCount} درسًا وتمرينًا تفاعليًا للإسعافات الأولية وأرقام الطوارئ وحاسبة BMI وخطط النظام الغذائي والبحث عن أقرب المستشفيات والصيدليات.`,
+              `We aim to expand the database to include 450 physical diseases, 200 mental health conditions, and 1,450 treatment and care options, along with ${firstAidAcademyLessonCount} interactive first-aid lessons and scenarios, emergency numbers, a BMI calculator, diet plans, and nearby facility search.`,
             )}
           </p>
         </div>

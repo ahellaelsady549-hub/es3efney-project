@@ -2,7 +2,7 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.39.3';
 
 const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Origin': 'https://es3efney.vercel.app',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
@@ -222,7 +222,6 @@ serve(async (req) => {
     return jsonResponse(await deleteAccountData(admin, userData.user.id));
   } catch (error) {
     console.error('Account deletion failed:', error);
-    const message = error instanceof Error ? error.message : 'Unexpected account deletion failure';
-    return jsonResponse({ error: message }, 500);
+    return jsonResponse({ error: 'Unexpected account deletion failure' }, 500);
   }
 });

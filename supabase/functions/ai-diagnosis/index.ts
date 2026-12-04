@@ -1,7 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3";
 import { assessmentPrompt, assessmentSchema, isAssessment } from "./assessment.ts";
-import { GLOBAL_AI_RESPONSE_STYLE } from "../_shared/response-style.ts";
+import { buildSources } from "../_shared/sources.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -111,10 +111,7 @@ serve(async (req) => {
         model: "openai/gpt-5.6-sol",
         reasoning_effort: "low",
         messages: [
-          {
-            role: "system",
-            content: `${assessmentPrompt.replace('بالعربية فقط', outLang === 'en' ? 'in English' : 'بالعربية فقط')}\n\n${GLOBAL_AI_RESPONSE_STYLE}${langRule}`,
-          },
+          { role: "system", content: assessmentPrompt.replace('بالعربية فقط', outLang === 'en' ? 'in English' : 'بالعربية فقط') + langRule },
           { role: "user", content: typeof image === "string" && image.startsWith("data:image/")
             ? [{ type: "text", text: userText + "\n\nمرفق صورة للحالة." }, { type: "image_url", image_url: { url: image } }]
             : userText },
@@ -158,7 +155,8 @@ serve(async (req) => {
         status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
-    return new Response(JSON.stringify({ assessment }), {
+    const sourceLinks = buildSources(assessment.sources ?? []);
+    return new Response(JSON.stringify({ assessment: { ...assessment, sourceLinks } }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (error) {

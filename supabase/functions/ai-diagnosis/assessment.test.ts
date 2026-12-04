@@ -21,6 +21,6 @@ describe('structured preliminary assessment', () => {
   test('rejects unknown urgency instead of treating it as safe', () => expect(isAssessment({ ...result, urgency: 'safe' })).toBe(false));
   test('output schema excludes diagnosis claims and probabilities', () => {
     expect(assessmentSchema.additionalProperties).toBe(false);
-    expect(Object.keys(assessmentSchema.properties)).toEqual(['summary', 'urgency', 'dangerSigns', 'nextSteps', 'doctorVisit', 'limitations']);
+    expect(Object.keys(assessmentSchema.properties)).toEqual(['summary', 'urgency', 'dangerSigns', 'nextSteps', 'doctorVisit', 'limitations', 'sources']);
   });
 });

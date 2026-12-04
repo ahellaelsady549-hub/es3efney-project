@@ -1,6 +1,15 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3";
-import { GLOBAL_AI_RESPONSE_STYLE } from "../_shared/response-style.ts";
+import {
+  BRAIN_SYSTEM_PROMPT,
+  detectQuestionLanguage,
+  emergencyResponse,
+  isImmediateEmergency,
+  parseQuestionAnalysis,
+} from "../_shared/assistant-brain.ts";
+import { researchHealthTopic, type ResearchOutcome } from "../_shared/research-engine.ts";
+import { buildResponseEngineInstructions } from "../_shared/response-engine.ts";
+import { extractSources, SOURCES_INSTRUCTION, stripUnverifiedLinks } from "../_shared/sources.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -23,18 +32,19 @@ function checkRateLimit(key: string): boolean {
   return true;
 }
 
-const SYSTEM_PROMPT = `أنت "اسألني" — مساعد ذكي داخل موقع "إسعفني" المصري، وتجيب على أسئلة المستخدمين بوضوح وتعاطف.
+const SYSTEM_PROMPT = `أنت "اسألني" — مساعد ذكي عالي الكفاءة داخل موقع "إسعفني" المصري، وتجيب على أي سؤال مهما كان مجاله: طب، صحة نفسية، تغذية، رياضة وجيم، علاج طبيعي، دراسة، برمجة، قوانين عامة، حساب ورياضيات، ترجمة، نصائح حياتية، معلومات عامة، وأي موضوع آخر.
 
 قواعد الجودة (التزم بها بدقة):
-1. أجب بلغة آخر سؤال للمستخدم، ولا تجعل لغة واجهة التطبيق أو إعدادها تغيّر لغة الرد. إذا كتب بالفصحى فأجب بفصحى سهلة، وإذا كتب بالعامية فأجب بنفس اللهجة قدر الإمكان، وإذا كتب بالإنجليزية فأجب بالإنجليزية. عند خلط اللغات، استخدم اللغة الغالبة في السؤال.
-2. كن عفويًا وودودًا ومطمئنًا، واستخدم إيموجي مناسبة باعتدال من غير مبالغة أو تقليل من شأن المشكلة.
-3. ابدأ بإجابة مباشرة، ثم أضف التفاصيل الضرورية بنقاط أو خطوات سهلة المتابعة.
-4. إذا كان السؤال ناقصًا، أجب وفق الاحتمال الأوضح واسأل سؤالًا توضيحيًا واحدًا عند الحاجة.
-5. لا تخترع معلومات. وضّح باختصار إذا كانت معلومة غير مؤكدة أو تحتاج إلى مصدر حديث.
-6. في الأسئلة الطبية، قدّم معلومات عامة دقيقة وعملية دون تشخيص قاطع أو اعتبار نفسك بديلًا للطبيب. اذكر علامات الخطر والطوارئ عند اللزوم. أرقام مصر: الإسعاف 123، الشرطة 122، الإطفاء 180، والنجدة 128.
-7. كن كاملًا بقدر ما يحتاجه السؤال، مع أمثلة وخطوات مفيدة، وتجنب الحشو والتكرار.
-8. إذا سأل المستخدم بصيغة عامة أو محددة عن مالك الموقع أو مطوره أو مؤسسه أو صاحب فكرته، فأجب أن محمد عبد العزيز محمود هو مطوّر موقع إسعفني وصاحب فكرته وملكيته. أضف روابط حساباته بصيغة Markdown بالأسماء "حساب الإنستا" و"حساب الفيس" و"حساب التيك توك"، ولا تعرض عناوين الروابط أو تنسب الموقع إلى شركة.
-9. ارفض بلطف الطلبات الخطيرة أو غير القانونية، واقترح بديلًا آمنًا.`;
+1. حلّل السؤال داخليًا ثم اعرض النتيجة بوضوح؛ لا تكشف الاستدلال الداخلي.
+2. ابدأ بإجابة مباشرة في سطر أو سطرين، ثم التفاصيل بنقاط أو خطوات مرقمة.
+3. في الأسئلة الحسابية أو المنطقية اعرض خطوات الحل والنتيجة النهائية بشكل واضح.
+4. إذا كانت معلومة ناقصة وتؤثر فعليًا على سلامة التوجيه الشخصي، اسأل سؤالًا توضيحيًا واحدًا ومحددًا بدل افتراضها.
+5. لا تخترع معلومات أو أسعارًا أو أماكن أو تقييمات أو توافرًا. إذا لم تصل بيانات موثقة وحديثة، صرّح بذلك ولا تعرض تقديرًا كأنه مؤكد.
+6. الأسئلة الطبية: أعطِ معلومات دقيقة وعملية (أسباب محتملة، ما يمكن عمله الآن، علامات الخطر التي تستوجب الطوارئ)، وانصح بمراجعة طبيب مختص في الحالات الخطيرة أو المستمرة، بدون تشخيص قاطع.
+7. أرقام الطوارئ في مصر: الإسعاف 123، الشرطة 122، الإطفاء 180، النجدة 128.
+8. اكتب بالعربية الفصحى السهلة (أو الإنجليزية إذا سأل المستخدم بالإنجليزية)، بأسلوب ودود ومختصر بدون حشو أو تكرار.
+9. اجعل الإجابة كاملة وقابلة للتنفيذ: خطوات، أمثلة، أرقام، ونصائح محددة بدل الكلام العام.
+10. ارفض بلطف فقط ما هو خطير أو غير قانوني بشكل صريح، واقترح بديلًا آمنًا.`;
 
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
@@ -42,20 +52,6 @@ serve(async (req) => {
   }
 
   try {
-    const supabaseUrl = Deno.env.get('SUPABASE_URL');
-    const supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY');
-    const lovableApiKey = Deno.env.get('LOVABLE_API_KEY');
-    if (!supabaseUrl || !supabaseAnonKey || !lovableApiKey) {
-      console.error('ask-anything configuration is incomplete', {
-        hasSupabaseUrl: !!supabaseUrl,
-        hasSupabaseAnonKey: !!supabaseAnonKey,
-        hasLovableApiKey: !!lovableApiKey,
-      });
-      return new Response(JSON.stringify({ error: 'الخدمة غير مهيأة حالياً. حاول لاحقاً.' }), {
-        status: 503, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
-    }
-
     const authHeader = req.headers.get('Authorization');
     if (!authHeader?.startsWith('Bearer ')) {
       return new Response(JSON.stringify({ error: 'يرجى تسجيل الدخول' }), {
@@ -65,13 +61,12 @@ serve(async (req) => {
 
     const token = authHeader.replace('Bearer ', '');
     const supabase = createClient(
-      supabaseUrl,
-      supabaseAnonKey,
+      Deno.env.get('SUPABASE_URL')!,
+      Deno.env.get('SUPABASE_ANON_KEY')!,
       { global: { headers: { Authorization: authHeader } } },
     );
     const { data: userData, error: claimsError } = await supabase.auth.getUser(token);
-    const user = userData?.user;
-    const userId = user?.id;
+    const userId = userData?.user?.id;
     if (claimsError || !userId) {
       console.error('auth error:', claimsError);
       return new Response(JSON.stringify({ error: 'جلسة غير صالحة، يرجى تسجيل الدخول مرة أخرى' }), {
@@ -95,25 +90,106 @@ serve(async (req) => {
       });
     }
 
-    const messages = [
-      {
-        role: 'system',
-        content: `${SYSTEM_PROMPT}\n\n${GLOBAL_AI_RESPONSE_STYLE}`,
+    const lang = detectQuestionLanguage(question, body?.lang);
+    const langInstruction = lang === 'en'
+      ? '\n\nIMPORTANT: Reply ONLY in clear English, regardless of the language of the question.'
+      : '\n\nمهم: أجب بالعربية فقط.';
+
+    const historyMessages = history
+      .filter((m: { role?: string; content?: string }) => m?.role && typeof m.content === 'string')
+      .map((m: { role: string; content: string }) => ({
+        role: m.role === 'assistant' ? 'assistant' : 'user',
+        content: m.content.slice(0, 4000),
+      }));
+
+    if (isImmediateEmergency(question)) {
+      return new Response(JSON.stringify({
+        answer: emergencyResponse(lang),
+        intent: 'first_aid',
+        mode: 'emergency',
+      }), {
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    const brainResponse = await fetch('https://ai.gateway.lovable.dev/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${Deno.env.get('LOVABLE_API_KEY')}`,
+        'Content-Type': 'application/json',
       },
-      ...history
-      .filter((m: { role?: unknown; content?: unknown }) =>
-        (m?.role === 'user' || m?.role === 'assistant') && typeof m.content === 'string')
-        .map((m: { role: string; content: string }) => ({
-          role: m.role === 'assistant' ? 'assistant' : 'user',
-          content: m.content.slice(0, 4000),
-        })),
+      body: JSON.stringify({
+        model: 'openai/gpt-5.6-sol',
+        reasoning_effort: 'none',
+        response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: BRAIN_SYSTEM_PROMPT },
+          ...historyMessages.slice(-6),
+          { role: 'user', content: question },
+        ],
+      }),
+    });
+
+    if (!brainResponse.ok) {
+      const errorText = await brainResponse.text();
+      console.error('AI intent analysis error:', brainResponse.status, errorText);
+      const status = brainResponse.status === 429 || brainResponse.status === 402 ? brainResponse.status : 502;
+      const error = status === 429
+        ? 'الخدمة مشغولة الآن، حاول بعد قليل.'
+        : status === 402
+          ? 'انتهى رصيد الخدمة، يرجى المحاولة لاحقًا.'
+          : 'تعذر تحليل السؤال الآن، حاول مرة أخرى.';
+      return new Response(JSON.stringify({ error }), {
+        status,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    const brainData = await brainResponse.json();
+    const brainText = brainData.choices?.[0]?.message?.content;
+    const analysis = typeof brainText === 'string' ? parseQuestionAnalysis(brainText) : null;
+    if (!analysis) {
+      console.error('AI intent analysis returned an invalid response:', brainText);
+      return new Response(JSON.stringify({ error: 'تعذر فهم نوع السؤال، حاول إعادة صياغته.' }), {
+        status: 502,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    if (analysis.urgent) {
+      return new Response(JSON.stringify({
+        answer: emergencyResponse(lang),
+        intent: analysis.intent,
+        mode: 'emergency',
+      }), {
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    let research: ResearchOutcome;
+    try {
+      research = await researchHealthTopic(analysis.intent, analysis.searchQueryEnglish);
+    } catch (error) {
+      console.error('Trusted health-topic search failed:', error);
+      research = {
+        status: 'unavailable',
+        query: analysis.searchQueryEnglish,
+        retrievedAt: new Date().toISOString(),
+        sources: [],
+      };
+    }
+
+    const messages = [
+      { role: 'system', content: SYSTEM_PROMPT + langInstruction + SOURCES_INSTRUCTION },
+      { role: 'system', content: buildResponseEngineInstructions(analysis, research) },
+      ...historyMessages,
       { role: 'user', content: question },
     ];
 
     const response = await fetch('https://ai.gateway.lovable.dev/v1/chat/completions', {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${lovableApiKey}`,
+        Authorization: `Bearer ${Deno.env.get('LOVABLE_API_KEY')}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ model: 'openai/gpt-5.6-sol', reasoning_effort: 'none', messages }),
@@ -138,7 +214,24 @@ serve(async (req) => {
     }
 
     const data = await response.json();
-    const answer = data.choices?.[0]?.message?.content || 'عذرًا، لم أستطع تكوين إجابة. أعد صياغة السؤال.';
+    const raw = data.choices?.[0]?.message?.content;
+    if (typeof raw !== 'string' || !raw.trim()) {
+      console.error('AI gateway returned an empty answer');
+      return new Response(JSON.stringify({ error: 'لم تصل إجابة صالحة، حاول مرة أخرى.' }), {
+        status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+    const { body: rawAnswerBody, sources } = extractSources(raw);
+    const answerBody = stripUnverifiedLinks(rawAnswerBody);
+    const sourceSections = [
+      sources.length
+        ? `📚 مصادر مقترحة:\n${sources.map((source) => `• ${source.name}: ${source.url}`).join('\n')}`
+        : '',
+      research.sources.length
+        ? `📚 مصادر تم الرجوع إليها (${research.retrievedAt?.slice(0, 10)}):\n${research.sources.map((source) => `• ${source.title}: ${source.url}`).join('\n')}`
+        : '',
+    ].filter(Boolean);
+    const answer = [answerBody, ...sourceSections].filter(Boolean).join('\n\n');
 
     return new Response(JSON.stringify({ answer }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },

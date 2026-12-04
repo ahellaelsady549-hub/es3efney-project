@@ -2,7 +2,7 @@ import { serve } from 'https://deno.land/std@0.190.0/http/server.ts';
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.39.3';
 
 const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Origin': 'https://es3efney.vercel.app',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
@@ -619,10 +619,13 @@ serve(async (request) => {
     return jsonResponse({ error: 'Unsupported administrator action' }, 400);
   } catch (error) {
     console.error('Admin platform action failed:', error);
-    const message = error instanceof Error ? error.message : 'Unexpected administrator action failure';
-    const status = /choose a valid|invalid |must be between|must end|not found|unsupported|reason must/i.test(message)
+    const rawMessage = error instanceof Error ? error.message : '';
+    const safeMessage = /choose a valid|invalid |must be between|must end|not found|unsupported|reason must/i.test(rawMessage)
+      ? rawMessage
+      : 'Unexpected administrator action failure';
+    const status = safeMessage === rawMessage
       ? 400
       : 500;
-    return jsonResponse({ error: message }, status);
+    return jsonResponse({ error: safeMessage }, status);
   }
 });

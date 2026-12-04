@@ -8,6 +8,7 @@ import { useToast } from '@/hooks/use-toast';
 import { announceAiResponse } from '@/lib/aiResponse';
 import { getSiteCreatorReply } from '@/lib/siteIdentity';
 import { AIResponse } from '@/components/AIResponse';
+import { useLocation } from 'react-router-dom';
 
 interface Message {
   text: string;
@@ -18,6 +19,11 @@ interface Message {
 interface ChatRequest {
   message: string;
   history: Array<{ role: 'user' | 'assistant'; content: string }>;
+  pageContext: {
+    title: string;
+    visibleText: string;
+    privatePage: boolean;
+  };
   imageBase64?: string;
   imageType?: string;
 }
@@ -53,6 +59,7 @@ interface SiteGuideBotProps {
 
 export const SiteGuideBot = ({ onOpenChange }: SiteGuideBotProps = {}) => {
   const { toast } = useToast();
+  const location = useLocation();
   const [isOpen, setIsOpen] = useState(false);
   const [isFullScreen, setIsFullScreen] = useState(false);
   const [launcherPosition, setLauncherPosition] = useState<Point | null>(null);
@@ -155,6 +162,74 @@ export const SiteGuideBot = ({ onOpenChange }: SiteGuideBotProps = {}) => {
     localStorage.setItem(GUEST_MSG_COUNT_KEY, String(current + 1));
   };
 
+  const getCurrentPageContext = (): ChatRequest['pageContext'] => {
+    const pathname = location.pathname;
+    const privatePage = /^\/(?:dashboard|personal-diagnosis|diet-plan|nutrition-goals|profile(?:\/|$)|settings|ask-me|chat(?:\/|$)|community|notifications|admin(?:\/|$)|doctor-application|report|gym|learn)(?:\/|$)/.test(pathname);
+    const pageNames: Record<string, string> = {
+      '/': 'الصفحة الرئيسية',
+      '/auth': 'تسجيل الدخول',
+      '/about': 'من نحن',
+      '/articles': 'المقالات',
+      '/first-aid-academy': 'أكاديمية الإسعافات الأولية',
+      '/find-doctor': 'البحث عن طبيب',
+      '/gym': 'الجيم',
+      '/install': 'تثبيت التطبيق',
+      '/learn': 'قسم التعلم',
+      '/how-to-use': 'كيفية استخدام الموقع',
+      '/support': 'الدعم الفني',
+      '/ask-me': 'صفحة اسألني',
+      '/personality-test': 'اختبار الشخصية',
+      '/personal-diagnosis': 'التشخيص الشخصي',
+      '/personal-diagnosis/results': 'نتائج التقييم الأولي',
+      '/diet-plan': 'خطة النظام الغذائي',
+      '/nutrition-goals': 'أهداف التغذية',
+      '/dashboard': 'لوحة التحكم',
+      '/settings': 'الإعدادات',
+      '/community': 'المجتمع',
+      '/notifications': 'الإشعارات',
+      '/admin': 'لوحة الإدارة',
+      '/doctor-application': 'طلب الانضمام كطبيب',
+      '/report': 'الإبلاغ عن مشكلة',
+    };
+    const pageRoot = document.querySelector<HTMLElement>('main, [role="main"]')
+      ?? (pathname === '/' ? document.querySelector<HTMLElement>('.home-content') : null);
+    const pageHeading = pageRoot?.querySelector<HTMLElement>('h1')?.innerText.trim();
+    const pageTitle = pageNames[pathname]
+      ?? (pathname.startsWith('/articles/') ? pageHeading || 'تفاصيل المقال' : pathname.startsWith('/profile/') ? 'الملف الشخصي' : pathname.startsWith('/chat/') ? 'محادثة الطبيب' : pageHeading || 'صفحة من إسعفني');
+
+    if (privatePage) return { title: pageTitle, visibleText: '', privatePage: true };
+
+    const textWalker = pageRoot ? document.createTreeWalker(pageRoot, NodeFilter.SHOW_TEXT) : null;
+    const pageText: string[] = [];
+    let textNode = textWalker?.nextNode();
+    while (textNode) {
+      const parent = textNode.parentElement;
+      if (parent && !parent.closest('input, textarea, select, [contenteditable="true"], [data-sensitive], #diet-plan, #personality-test, script, style, svg, nav, footer, [aria-hidden="true"]')
+        && !(pathname === '/' && parent.closest('header'))) {
+        let element: HTMLElement | null = parent;
+        let isVisible = true;
+        while (element) {
+          const style = window.getComputedStyle(element);
+          if (element.hidden || style.display === 'none' || style.visibility === 'hidden') {
+            isVisible = false;
+            break;
+          }
+          if (element === pageRoot) break;
+          element = element.parentElement;
+        }
+        if (isVisible) pageText.push(textNode.textContent ?? '');
+      }
+      textNode = textWalker?.nextNode();
+    }
+
+    const visibleText = pageText.join(' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 6000);
+
+    return { title: pageTitle, visibleText, privatePage: false };
+  };
+
   const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -218,8 +293,9 @@ export const SiteGuideBot = ({ onOpenChange }: SiteGuideBotProps = {}) => {
       }));
 
       const body: ChatRequest = {
-        message: textToSend || (currentImage ? "ما هذا؟ اشرح لي هذه الصورة من الناحية الطبية." : ''),
-        history: conversationHistory
+        message: textToSend || (currentImage ? 'اشرح ما يظهر في لقطة الشاشة من موقع إسعفني.' : ''),
+        history: conversationHistory,
+        pageContext: getCurrentPageContext(),
       };
 
       if (currentImage) {
@@ -372,6 +448,10 @@ export const SiteGuideBot = ({ onOpenChange }: SiteGuideBotProps = {}) => {
                 <X className="h-4 w-4" />
               </Button>
             </div>
+          </div>
+
+          <div className="border-b bg-muted/40 px-3 py-1.5 text-[10px] leading-relaxed text-muted-foreground">
+            يقدر طمّني يشرح الصفحة المفتوحة. يُرسل اسمها ونصها العام مع رسالتك؛ ولا تُرسل محتويات الصفحات الشخصية أو بيانات حقول الإدخال.
           </div>
 
           {/* Messages */}

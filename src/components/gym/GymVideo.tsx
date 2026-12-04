@@ -1,3 +1,4 @@
+import { LinkifiedText } from '@/components/SourceLinks';
 import { useEffect, useRef, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -7,7 +8,6 @@ import { Video, Loader2, Upload } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
-import { AIResponse } from '@/components/AIResponse';
 
 /** Extract evenly spaced frames from a local video file as JPEG data URLs. */
 async function extractFrames(file: File, count = 5): Promise<string[]> {
@@ -136,7 +136,7 @@ export const GymVideo = () => {
             {L('يتم استخراج لقطات من الفيديو وتحليلها. الفيديو محفوظ بشكل خاص لك فقط.','Frames are extracted from the video and reviewed. Your video stays private to you.')}
           </p>
           {analysis && (
-            <div className="rounded-lg border border-border p-4 text-sm"><AIResponse content={analysis} /></div>
+            <div className="rounded-lg border border-border p-4 text-sm whitespace-pre-wrap"><LinkifiedText text={analysis} /></div>
           )}
         </CardContent>
       </Card>
@@ -148,7 +148,7 @@ export const GymVideo = () => {
             {history.map((h) => (
               <div key={h.id} className="rounded-md bg-muted/40 p-3 text-sm">
                 <b>{h.exercise_name}</b>
-                <AIResponse content={h.analysis} className="mt-1 text-muted-foreground" />
+                <p className="mt-1 whitespace-pre-wrap text-muted-foreground">{h.analysis}</p>
               </div>
             ))}
           </CardContent>

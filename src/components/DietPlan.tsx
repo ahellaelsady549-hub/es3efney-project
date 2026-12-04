@@ -1,3 +1,4 @@
+import SourceLinks, { type SourceLink } from '@/components/SourceLinks';
 import { useState, useEffect } from 'react';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -9,9 +10,6 @@ import { Apple, Calculator, Loader2, Droplets, Dumbbell, Flame, Wheat, Clock, Do
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
-import { announceAiResponse } from '@/lib/aiResponse';
-import { getCachedFirstAidProgress } from '@/lib/firstAidProgress';
-import { allFirstAidLessons } from '@/data/firstAidPracticeLessons';
 
 interface UserData {
   height: string;
@@ -69,6 +67,7 @@ interface DietPlanResult {
   };
   tips: string[];
   avoid: string[];
+  sourceLinks?: SourceLink[];
 }
 
 const activityLevels = [
@@ -78,14 +77,6 @@ const activityLevels = [
   { value: 'active', label: 'نشيط جداً (6-7 يوم/أسبوع)' },
   { value: 'athlete', label: 'رياضي محترف' },
 ];
-
-const escapeXml = (value: string | number) => String(value).replace(/[<>&'"]/g, (character) => ({
-  '<': '&lt;',
-  '>': '&gt;',
-  '&': '&amp;',
-  "'": '&apos;',
-  '"': '&quot;',
-})[character] ?? character);
 
 export const DietPlan = () => {
   const { t, L } = useLanguage();
@@ -124,7 +115,7 @@ export const DietPlan = () => {
       else if (bmi >= 25) goal = 'lose';
       if (userData.goal !== 'auto') goal = userData.goal;
 
-      const { error } = await supabase.from('user_diet_plans').insert({
+      await supabase.from('user_diet_plans').insert({
         user_id: user.id,
         weight,
         height,
@@ -142,19 +133,12 @@ export const DietPlan = () => {
         diet_plan: plan as any
       });
 
-      if (error) throw error;
-
       toast({
         title: L("تم الحفظ", "Saved"),
         description: L("تم حفظ النظام الغذائي في لوحة التحكم", "Diet plan saved to your dashboard")
       });
     } catch (error) {
       console.error('Error saving diet plan:', error);
-      toast({
-        title: L('تعذر الحفظ', 'Save failed'),
-        description: L('تم إنشاء الخطة، لكن تعذر حفظها في لوحة التحكم. حاول مرة أخرى.', 'The plan was created, but could not be saved to your dashboard. Please try again.'),
-        variant: 'destructive',
-      });
     }
   };
 
@@ -163,11 +147,10 @@ export const DietPlan = () => {
     const weight = parseFloat(userData.weight);
     const age = parseFloat(userData.age);
 
-    if (!Number.isFinite(height) || !Number.isFinite(weight) || !Number.isFinite(age) ||
-        height <= 80 || height >= 260 || weight <= 20 || weight >= 400 || age <= 5 || age >= 120) {
+    if (!height || !weight || !age) {
       toast({
         title: L("خطأ", "Error"),
-        description: L('أدخل طولاً بين 81 و259 سم، ووزناً بين 21 و399 كجم، وعمراً بين 6 و119 سنة.', 'Enter height 81–259 cm, weight 21–399 kg, and age 6–119.'),
+        description: L("يرجى إدخال جميع البيانات المطلوبة", "Please enter all required information"),
         variant: "destructive",
       });
       return;
@@ -202,15 +185,7 @@ export const DietPlan = () => {
       });
 
       if (error) {
-        let message = error.message;
-        const context = (error as { context?: unknown }).context;
-        if (context instanceof Response) {
-          try {
-            const payload = await context.clone().json();
-            if (typeof payload?.error === 'string') message = payload.error;
-          } catch { /* Keep the SDK message when the response is not JSON. */ }
-        }
-        throw new Error(message);
+        throw new Error(error.message);
       }
 
       if (data?.error) {
@@ -220,11 +195,10 @@ export const DietPlan = () => {
       if (data?.dietPlan) {
         setDietPlan(data.dietPlan);
         setShowPlan(true);
-        announceAiResponse(L('تم تجهيز خطتك الغذائية المخصصة بنجاح.', 'Your personalized meal plan is ready.'));
         localStorage.setItem('dietUserData', JSON.stringify(userData));
         // Auto-save for logged-in users
         if (user) {
-          await saveDietPlanToDatabase(data.dietPlan);
+          saveDietPlanToDatabase(data.dietPlan);
         }
       }
     } catch (error) {
@@ -661,6 +635,7 @@ export const DietPlan = () => {
                         </ul>
                       </Card>
                     )}
+                    <SourceLinks sources={dietPlan.sourceLinks} title={L('المصادر', 'Sources')} />
                   </>
                 )}
 
@@ -668,37 +643,6 @@ export const DietPlan = () => {
                 <Button
                   onClick={() => {
                     // Create Excel-compatible XML (SpreadsheetML)
-                    const learning = getCachedFirstAidProgress(user?.id);
-                    const completedLessons = new Set(learning.completedLessonIds);
-                    const learningRows = allFirstAidLessons.map((lesson) => {
-                      const assignment = lesson.scenario?.assignmentAr
-                        ?? `تدرّب على ترتيب خطوات درس «${lesson.titleAr}» واشرح متى تطلب الطوارئ.`;
-                      const scene = lesson.scenario
-                        ? `محادثة المسعف والمصاب — ${lesson.scenario.settingAr}`
-                        : 'محادثة متحركة بين المسعف والمصاب (شاهدها في صفحة الأكاديمية)';
-                      const sources = lesson.sources?.map((source) => source.url).join(' | ') ?? '';
-                      return `<Row ss:StyleID="Data">
-        <Cell><Data ss:Type="Number">${lesson.id}</Data></Cell>
-        <Cell><Data ss:Type="String">${escapeXml(lesson.titleAr)}</Data></Cell>
-        <Cell><Data ss:Type="String">${completedLessons.has(lesson.id) ? 'مكتمل' : 'لم يبدأ'}</Data></Cell>
-        <Cell><Data ss:Type="String">${escapeXml(assignment)}</Data></Cell>
-        <Cell><Data ss:Type="String">${escapeXml(scene)}</Data></Cell>
-        <Cell><Data ss:Type="String">${escapeXml(sources)}</Data></Cell>
-      </Row>`;
-                    }).join('\n      ');
-                    const mealRows = [
-      { title: dietPlan.breakfast?.title || 'الإفطار', meal: dietPlan.breakfast },
-      { title: dietPlan.lunch?.title || 'الغداء', meal: dietPlan.lunch },
-      { title: dietPlan.dinner?.title || 'العشاء', meal: dietPlan.dinner },
-      { title: dietPlan.snacks?.title || 'وجبات خفيفة', meal: dietPlan.snacks },
-                    ].flatMap(({ title, meal }) => {
-      const items = meal?.items?.length ? meal.items : ['لا توجد مكونات مسجلة'];
-      return items.map((item, index) => `<Row ss:StyleID="Data">
-        <Cell><Data ss:Type="String">${escapeXml(title)}</Data></Cell>
-        <Cell><Data ss:Type="String">${escapeXml(item)}</Data></Cell>
-        ${index === 0 ? `<Cell><Data ss:Type="Number">${meal?.calories ?? 0}</Data></Cell>` : '<Cell/>'}
-      </Row>`);
-                    }).join('\n      ');
                     const xmlContent = `<?xml version="1.0" encoding="UTF-8"?>
 <?mso-application progid="Excel.Sheet"?>
 <Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
@@ -734,7 +678,7 @@ export const DietPlan = () => {
         <Cell><Data ss:Type="String">مؤشر كتلة الجسم BMI</Data></Cell>
         <Cell><Data ss:Type="Number">${dietPlan.bmi}</Data></Cell>
         <Cell><Data ss:Type="String">-</Data></Cell>
-        <Cell><Data ss:Type="String">${escapeXml(dietPlan.bmiCategory)}</Data></Cell>
+        <Cell><Data ss:Type="String">${dietPlan.bmiCategory}</Data></Cell>
       </Row>
       <Row ss:StyleID="Data">
         <Cell><Data ss:Type="String">البروتين</Data></Cell>
@@ -756,7 +700,7 @@ export const DietPlan = () => {
       </Row>
       <Row ss:StyleID="Data">
         <Cell><Data ss:Type="String">الماء</Data></Cell>
-        <Cell><Data ss:Type="String">${escapeXml(dietPlan.waterIntake)}</Data></Cell>
+        <Cell><Data ss:Type="String">${dietPlan.waterIntake}</Data></Cell>
         <Cell><Data ss:Type="String">لتر</Data></Cell>
         <Cell><Data ss:Type="String">يومياً</Data></Cell>
       </Row>
@@ -790,7 +734,26 @@ export const DietPlan = () => {
         <Cell><Data ss:Type="String">المحتويات</Data></Cell>
         <Cell><Data ss:Type="String">السعرات</Data></Cell>
       </Row>
-      ${mealRows}
+      <Row ss:StyleID="Data">
+        <Cell><Data ss:Type="String">${dietPlan.breakfast?.title || 'الإفطار'}</Data></Cell>
+        <Cell><Data ss:Type="String">${dietPlan.breakfast?.items?.join('، ') || ''}</Data></Cell>
+        <Cell><Data ss:Type="Number">${dietPlan.breakfast?.calories || 0}</Data></Cell>
+      </Row>
+      <Row ss:StyleID="Data">
+        <Cell><Data ss:Type="String">${dietPlan.lunch?.title || 'الغداء'}</Data></Cell>
+        <Cell><Data ss:Type="String">${dietPlan.lunch?.items?.join('، ') || ''}</Data></Cell>
+        <Cell><Data ss:Type="Number">${dietPlan.lunch?.calories || 0}</Data></Cell>
+      </Row>
+      <Row ss:StyleID="Data">
+        <Cell><Data ss:Type="String">${dietPlan.dinner?.title || 'العشاء'}</Data></Cell>
+        <Cell><Data ss:Type="String">${dietPlan.dinner?.items?.join('، ') || ''}</Data></Cell>
+        <Cell><Data ss:Type="Number">${dietPlan.dinner?.calories || 0}</Data></Cell>
+      </Row>
+      <Row ss:StyleID="Data">
+        <Cell><Data ss:Type="String">${dietPlan.snacks?.title || 'وجبات خفيفة'}</Data></Cell>
+        <Cell><Data ss:Type="String">${dietPlan.snacks?.items?.join('، ') || ''}</Data></Cell>
+        <Cell><Data ss:Type="Number">${dietPlan.snacks?.calories || 0}</Data></Cell>
+      </Row>
     </Table>
   </Worksheet>
   <Worksheet ss:Name="النصائح">
@@ -799,34 +762,7 @@ export const DietPlan = () => {
       <Row ss:StyleID="Header">
         <Cell><Data ss:Type="String">نصائح مهمة</Data></Cell>
       </Row>
-      ${dietPlan.tips?.map(tip => `<Row ss:StyleID="Data"><Cell><Data ss:Type="String">${escapeXml(tip)}</Data></Cell></Row>`).join('\n      ') || ''}
-    </Table>
-  </Worksheet>
-  <Worksheet ss:Name="واجبات الإسعافات">
-    <Table>
-      <Column ss:Width="60"/>
-      <Column ss:Width="280"/>
-      <Column ss:Width="90"/>
-      <Column ss:Width="420"/>
-      <Column ss:Width="280"/>
-      <Column ss:Width="400"/>
-      <Row ss:StyleID="Header">
-        <Cell><Data ss:Type="String">رقم الدرس</Data></Cell>
-        <Cell><Data ss:Type="String">الدرس</Data></Cell>
-        <Cell><Data ss:Type="String">الحالة</Data></Cell>
-        <Cell><Data ss:Type="String">الواجب التدريبي</Data></Cell>
-        <Cell><Data ss:Type="String">الشخصيات والمشهد المتحرك</Data></Cell>
-        <Cell><Data ss:Type="String">المصدر الطبي الموثوق</Data></Cell>
-      </Row>
-      <Row ss:StyleID="Data">
-        <Cell><Data ss:Type="String">نقاطك</Data></Cell>
-        <Cell><Data ss:Type="Number">${learning.points}</Data></Cell>
-        <Cell><Data ss:Type="String">أيام التعلّم المتتالية</Data></Cell>
-        <Cell><Data ss:Type="Number">${learning.streak}</Data></Cell>
-        <Cell><Data ss:Type="String">الدروس المكتملة</Data></Cell>
-        <Cell><Data ss:Type="Number">${completedLessons.size}</Data></Cell>
-      </Row>
-      ${learningRows}
+      ${dietPlan.tips?.map(tip => `<Row ss:StyleID="Data"><Cell><Data ss:Type="String">${tip}</Data></Cell></Row>`).join('\n      ') || ''}
     </Table>
   </Worksheet>
 </Workbook>`;
@@ -835,10 +771,8 @@ export const DietPlan = () => {
                     const a = document.createElement('a');
                     a.href = url;
                     a.download = 'diet-plan.xls';
-                    document.body.appendChild(a);
                     a.click();
-                    a.remove();
-                    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                    URL.revokeObjectURL(url);
                     toast({ title: L("تم التحميل", "Downloaded"), description: L("تم تحميل النظام الغذائي كجدول Excel", "Diet plan downloaded as an Excel sheet") });
                   }}
                   variant="outline"
